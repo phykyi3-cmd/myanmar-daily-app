@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 2,
+  "updatedAtUtc": "2026-12-05T07:00:15Z",
+  "usdCashMarketMmk": 4875,
+  "usdP2pBuyMmk": 5373,
+  "usdP2pSellMmk": 5313,
+  "usdP2pMidMmk": 5343,
+  "usdRemitMmk": 4061,
+  "usdOfficialMmk": 2102,
+  "worldGoldUsdPerOz": 3795.15,
+  "goldWorldUsdPerKyatthar": 2026.21,
+  "goldOpenMarket16PaeMmk": 10990000,
+  "goldOpenMarket15PaeMmk": 10305000,
+  "goldYgeaRef16PaeMmk": 7525000,
+  "goldYgeaRef15PaeMmk": 7055000,
+  "globalRatesPerUsd": {
+    "USD": 1.0,
+    "THB": 33.988899,
+    "MYR": 4.185888,
+    "SGD": 1.295319,
+    "KRW": 1318.70809,
+    "JPY": 160.730138,
+    "CNY": 6.68063,
+    "EUR": 0.923803
+  },
+  "sources": [
+    "Bybit P2P (USDT/MMK)",
+    "Bitget P2P (USDT/MMK)",
+    "Open-ER-API",
+    "Gold-API (XAU/USD)"
+  ]
+}
