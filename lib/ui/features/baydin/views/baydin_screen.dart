@@ -9,6 +9,7 @@ import 'package:myanmar_daily_app/ui/core/utils/formatters.dart';
 import 'package:myanmar_daily_app/ui/features/daily_market/view_models/daily_market_view_model.dart';
 import '../view_models/baydin_view_model.dart';
 import 'baydin_forecast_sections.dart';
+import 'baydin_nakshatra_past_sections.dart';
 
 /// Sayar San Zarni Bo style Mahabote Baydin, Yadaya Flower/Outfit guide, and Myanmar Calendar screen.
 class BaydinScreen extends StatefulWidget {
@@ -377,6 +378,10 @@ class _BaydinCalculatorSection extends StatelessWidget {
                   ),
                 ),
               ),
+              const SizedBox(height: 8),
+              BirthNakshatraPreviewStrip(
+                profile: viewModel.previewNakshatraProfile,
+              ),
               if (isWedBirth) ...[
                 const SizedBox(height: 10),
                 Wrap(
@@ -446,7 +451,7 @@ class _BaydinCalculatorSection extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               const Text(
-                'ဟောကာလ ရွေးချယ်ရန် (တစ်ပတ်စာ / တစ်လစာ / မဟာဘုတ်)',
+                'ဟောကာလ ရွေးချယ်ရန် (အတိတ် ၇ ရက် / တစ်ပတ်စာ / တစ်လစာ / မဟာဘုတ်)',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
@@ -552,18 +557,34 @@ class _BaydinCalculatorSection extends StatelessWidget {
                 )
               : Column(
                   key: ValueKey(
-                    '${reading.name}_${reading.birthDate.toIso8601String()}_${reading.focus.name}_${reading.gender.name}_${viewModel.activePeriod.name}_${viewModel.weekOffset}_${viewModel.monthOffset}',
+                    '${reading.name}_${reading.birthDate.toIso8601String()}_${reading.focus.name}_${reading.gender.name}_${viewModel.activePeriod.name}_${viewModel.pastWeeksBack}_${viewModel.weekOffset}_${viewModel.monthOffset}',
                   ),
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     BaydinPeriodSwitcherBar(
                       activePeriod: viewModel.activePeriod,
                       onSelected: viewModel.setActivePeriod,
+                      pastWeekScore: viewModel.pastWeekForecast?.pastScore,
                       weeklyScore: viewModel.weeklyForecast?.weekScore,
                       monthlyScore: viewModel.monthlyForecast?.monthScore,
                     ),
                     const SizedBox(height: 14),
-                    if (viewModel.activePeriod == BaydinForecastPeriod.weekly &&
+                    if (viewModel.activePeriod == BaydinForecastPeriod.pastWeek &&
+                        viewModel.pastWeekForecast != null)
+                      PastWeekForecastView(
+                        reading: reading,
+                        forecast: viewModel.pastWeekForecast!,
+                        pastWeeksBack: viewModel.pastWeeksBack,
+                        accuracyVote: viewModel.pastWeekAccuracyVote,
+                        onShiftPastWeek: viewModel.shiftPastWeek,
+                        onResetPastWeek: viewModel.resetPastWeek,
+                        onSelectAccuracyVote: viewModel.setPastWeekAccuracyVote,
+                        onOpenUpcomingWeek: () => viewModel
+                            .setActivePeriod(BaydinForecastPeriod.weekly),
+                        onAddFlowerToMarket: onAddFlowerToMarket,
+                      )
+                    else if (viewModel.activePeriod ==
+                            BaydinForecastPeriod.weekly &&
                         viewModel.weeklyForecast != null)
                       WeeklyForecastView(
                         reading: reading,
@@ -588,8 +609,11 @@ class _BaydinCalculatorSection extends StatelessWidget {
                       if (viewModel.weeklyForecast != null &&
                           viewModel.monthlyForecast != null) ...[
                         QuickPeriodTeaserBanner(
+                          pastWeek: viewModel.pastWeekForecast,
                           weekly: viewModel.weeklyForecast!,
                           monthly: viewModel.monthlyForecast!,
+                          onOpenPastWeek: () => viewModel
+                              .setActivePeriod(BaydinForecastPeriod.pastWeek),
                           onOpenWeekly: () => viewModel
                               .setActivePeriod(BaydinForecastPeriod.weekly),
                           onOpenMonthly: () => viewModel
@@ -641,7 +665,7 @@ class _BaydinPromptPlaceholder extends StatelessWidget {
           ),
           SizedBox(height: 6),
           Text(
-            'မြန်မာအမည် သို့မဟုတ် English အမည် (ဥပမာ - Sithu Min) ဖြင့် မေးမြန်းနိုင်ပါသည်။ ဗေဒင်မေးလိုက်မှသာ တစ်ပတ်စာ (၇ ရက်)၊ တစ်လစာ (၃၀ ရက်) ဟောစာတမ်းများနှင့် မဟာဘုတ်ဇာတာ၊ ဘုရားပန်း၊ ဆီမီး/ဖယောင်းတိုင် နှင့် ဝတ်စုံဓာတ်ပုံများ ကျဆင်းပေါ်လာပါမည်။',
+            'မြန်မာအမည် သို့မဟုတ် English အမည် (ဥပမာ - Sithu Min) ဖြင့် မေးမြန်းနိုင်ပါသည်။ ဗေဒင်မေးလိုက်မှသာ မွေးဖွားနက္ခတ် (နတ်/လူ/ဘီလူး + ၂၇ နက္ခတ်)၊ အတိတ် ၇ ရက် ဖြစ်ရပ်ခန့်မှန်းချက်၊ တစ်ပတ်စာ၊ တစ်လစာနှင့် မဟာဘုတ်ယတြာများ ကျဆင်းပေါ်လာပါမည်။',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 12.5,
@@ -896,6 +920,10 @@ class _BaydinReadingView extends StatelessWidget {
             ],
           ),
         ),
+        const SizedBox(height: 16),
+
+        // 1.5 Birth Nakshatra Detail Card (3-Class Myanmar Nakhat + 27 Astronomical Lunar Mansions)
+        BirthNakshatraDetailCard(profile: reading.nakshatraProfile),
         const SizedBox(height: 16),
 
         // 2. Offering Flowers Card (Dynamic per Topic x Mahabote x Planet)

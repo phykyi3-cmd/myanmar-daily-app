@@ -22,25 +22,27 @@ Color _energyBg(DayEnergyLevel level) {
   };
 }
 
-/// Prominent 3-period selector bar (Weekly / Monthly / Mahabote+Yadaya).
+/// Prominent 4-period selector bar (Past 7 Days / Weekly / Monthly / Mahabote+Yadaya).
 class BaydinPeriodSwitcherBar extends StatelessWidget {
   const BaydinPeriodSwitcherBar({
     super.key,
     required this.activePeriod,
     required this.onSelected,
+    this.pastWeekScore,
     this.weeklyScore,
     this.monthlyScore,
   });
 
   final BaydinForecastPeriod activePeriod;
   final ValueChanged<BaydinForecastPeriod> onSelected;
+  final int? pastWeekScore;
   final int? weeklyScore;
   final int? monthlyScore;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(6),
+      padding: const EdgeInsets.all(5),
       decoration: BoxDecoration(
         color: const Color(0xFF14171D),
         borderRadius: BorderRadius.circular(16),
@@ -50,25 +52,41 @@ class BaydinPeriodSwitcherBar extends StatelessWidget {
         children: BaydinForecastPeriod.values.map((period) {
           final isSelected = period == activePeriod;
           final badgeText = switch (period) {
+            BaydinForecastPeriod.pastWeek =>
+              pastWeekScore != null
+                  ? '${BaydinForecastEngine.toMyanmarDigits(pastWeekScore!)}%'
+                  : 'အတိတ်',
             BaydinForecastPeriod.weekly =>
-              weeklyScore != null ? '${BaydinForecastEngine.toMyanmarDigits(weeklyScore!)}%' : '၇ ရက်',
+              weeklyScore != null
+                  ? '${BaydinForecastEngine.toMyanmarDigits(weeklyScore!)}%'
+                  : '၇ ရက်',
             BaydinForecastPeriod.monthly =>
-              monthlyScore != null ? '${BaydinForecastEngine.toMyanmarDigits(monthlyScore!)}%' : '၁ လ',
+              monthlyScore != null
+                  ? '${BaydinForecastEngine.toMyanmarDigits(monthlyScore!)}%'
+                  : '၁ လ',
             BaydinForecastPeriod.mahabote => 'ဇာတာ',
+          };
+          final shortLabel = switch (period) {
+            BaydinForecastPeriod.pastWeek => 'အတိတ် ၇ ရက်',
+            BaydinForecastPeriod.weekly => 'တစ်ပတ်စာ',
+            BaydinForecastPeriod.monthly => 'တစ်လစာ',
+            BaydinForecastPeriod.mahabote => 'မဟာဘုတ်',
           };
 
           return Expanded(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 1.5),
               child: InkWell(
                 onTap: () => onSelected(period),
                 borderRadius: BorderRadius.circular(12),
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 220),
-                  padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
+                  padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 3),
                   decoration: BoxDecoration(
                     color: isSelected
-                        ? AppTheme.neonLime600
+                        ? (period == BaydinForecastPeriod.pastWeek
+                            ? const Color(0xFF38BDF8)
+                            : AppTheme.neonLime600)
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(12),
                   ),
@@ -76,13 +94,11 @@ class BaydinPeriodSwitcherBar extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        period == BaydinForecastPeriod.mahabote
-                            ? 'မဟာဘုတ်'
-                            : period.labelMm,
+                        shortLabel,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: 11.5,
                           fontWeight: FontWeight.w900,
                           color: isSelected
                               ? AppTheme.obsidian1000
@@ -95,7 +111,7 @@ class BaydinPeriodSwitcherBar extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 10.5,
+                          fontSize: 10,
                           fontWeight: FontWeight.w700,
                           color: isSelected
                               ? AppTheme.obsidian1000.withValues(alpha: 0.78)
@@ -114,45 +130,64 @@ class BaydinPeriodSwitcherBar extends StatelessWidget {
   }
 }
 
-/// Compact quick-jump teaser rendered on the Mahabote view so users spot Weekly & Monthly immediately.
+/// Compact quick-jump teaser rendered on the Mahabote view so users spot Past-Week, Weekly & Monthly immediately.
 class QuickPeriodTeaserBanner extends StatelessWidget {
   const QuickPeriodTeaserBanner({
     super.key,
+    this.pastWeek,
     required this.weekly,
     required this.monthly,
+    this.onOpenPastWeek,
     required this.onOpenWeekly,
     required this.onOpenMonthly,
   });
 
+  final PastWeekBaydinForecast? pastWeek;
   final WeeklyBaydinForecast weekly;
   final MonthlyBaydinForecast monthly;
+  final VoidCallback? onOpenPastWeek;
   final VoidCallback onOpenWeekly;
   final VoidCallback onOpenMonthly;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    return Column(
       children: [
-        Expanded(
-          child: _TeaserTile(
-            icon: Icons.date_range_rounded,
-            title: 'တစ်ပတ်စာ ဟောစာတမ်း',
+        if (pastWeek != null && onOpenPastWeek != null) ...[
+          _TeaserTile(
+            icon: Icons.history_rounded,
+            title: 'အတိတ် ၇ ရက် (ပြီးခဲ့တဲ့အပတ် ဘာဖြစ်ခဲ့လဲ?)',
             subtitle:
-                'ကံဇာတာ ${BaydinForecastEngine.toMyanmarDigits(weekly.weekScore)}/၁၀၀ • ရက်ကောင်း ${BaydinForecastEngine.toMyanmarDigits(weekly.bestDays.length)} ရက်',
-            accent: AppTheme.neonLime500,
-            onTap: onOpenWeekly,
+                '${pastWeek!.rangeLabelMm} • ဖြစ်နိုင်ချေ ၃ ချက်နှင့် ရှေ့ဖြစ်ဟောကိန်း ကြည့်မည်',
+            accent: const Color(0xFF38BDF8),
+            onTap: onOpenPastWeek!,
           ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _TeaserTile(
-            icon: Icons.calendar_month_rounded,
-            title: 'တစ်လစာ ဟောစာတမ်း',
-            subtitle:
-                'ကံဇာတာ ${BaydinForecastEngine.toMyanmarDigits(monthly.monthScore)}/၁၀၀ • ${monthly.myanmarMonthSpanMm}',
-            accent: const Color(0xFFFACC15),
-            onTap: onOpenMonthly,
-          ),
+          const SizedBox(height: 8),
+        ],
+        Row(
+          children: [
+            Expanded(
+              child: _TeaserTile(
+                icon: Icons.date_range_rounded,
+                title: 'တစ်ပတ်စာ ဟောစာတမ်း',
+                subtitle:
+                    'ကံဇာတာ ${BaydinForecastEngine.toMyanmarDigits(weekly.weekScore)}/၁၀၀ • ရက်ကောင်း ${BaydinForecastEngine.toMyanmarDigits(weekly.bestDays.length)} ရက်',
+                accent: AppTheme.neonLime500,
+                onTap: onOpenWeekly,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _TeaserTile(
+                icon: Icons.calendar_month_rounded,
+                title: 'တစ်လစာ ဟောစာတမ်း',
+                subtitle:
+                    'ကံဇာတာ ${BaydinForecastEngine.toMyanmarDigits(monthly.monthScore)}/၁၀၀ • ${monthly.myanmarMonthSpanMm}',
+                accent: const Color(0xFFFACC15),
+                onTap: onOpenMonthly,
+              ),
+            ),
+          ],
         ),
       ],
     );
@@ -354,7 +389,9 @@ class WeeklyForecastView extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${day.myanmarDateShort}  |  ${day.relationTagMm}',
+                      day.transitNakshatraNameMm.isNotEmpty
+                          ? '${day.myanmarDateShort}  |  ${day.transitNakshatraNameMm}  |  ${day.relationTagMm}'
+                          : '${day.myanmarDateShort}  |  ${day.relationTagMm}',
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,

@@ -1,12 +1,16 @@
 import 'package:myanmar_calendar_dart/myanmar_calendar_dart.dart';
 
 import 'package:myanmar_daily_app/domain/models/baydin_reading.dart';
+import 'package:myanmar_daily_app/domain/use_cases/myanmar_nakshatra_engine.dart';
 
 /// Deterministic offline engine for Myanmar Calendar (ရက်ရာဇာ/ပြဿဒါး/ဥပုသ်),
 /// Sayar San Zarni Bo style Mahabote, Current-Age Thet-Yauk, Name-Day analysis,
 /// Pagoda Flower offerings, and Auspicious Clothing guidance.
 class MyanmarBaydinEngine {
-  MyanmarBaydinEngine();
+  MyanmarBaydinEngine({MyanmarNakshatraEngine? nakshatraEngine})
+      : _nakshatraEngine = nakshatraEngine ?? const MyanmarNakshatraEngine();
+
+  final MyanmarNakshatraEngine _nakshatraEngine;
 
   /// Clockwise 8-planet ring used in Myanmar Thet-Yauk calculations.
   static const List<MyanmarWeekday> thetYaukRing = [
@@ -541,6 +545,11 @@ class MyanmarBaydinEngine {
         'အိမ်ထောင်ရေး/မိတ်ဆွေကောင်း တွဲဖက် - ${spouseIdeal.labelMm} (အိမ်ထောင်ဖက်) နှင့် ${friendPlanet.labelMm} (ဓာတ်မိတ်)';
 
     final formattedBirth = _formatBurmeseLunarDate(complete.myanmar);
+    final nakshatraProfile = _nakshatraEngine.calculateBirthProfile(
+      birthDate: birthDate,
+      myanmarBirthYear: complete.myanmar.year,
+      referenceDate: now,
+    );
 
     return BaydinReading(
       name: name.trim().isEmpty ? 'မိသားစုဝင်' : name.trim(),
@@ -554,6 +563,7 @@ class MyanmarBaydinEngine {
       myanmarBirthDateLabel: '$formattedBirth (${birthWd.labelMm}သား/သမီး)',
       myanmarBirthYear: complete.myanmar.year,
       birthWeekday: birthWd,
+      nakshatraProfile: nakshatraProfile,
       nameWeekday: nameWd,
       nameCompatibilityLabelMm: compatLabel,
       nameCompatibilityNoteMm: compatNote,

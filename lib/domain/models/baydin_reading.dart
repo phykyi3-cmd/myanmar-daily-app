@@ -1,3 +1,5 @@
+import 'myanmar_nakshatra.dart';
+
 /// Traditional Myanmar 8-planet weekdays (including Wednesday Night / Rahu).
 enum MyanmarWeekday {
   sunday(
@@ -439,6 +441,7 @@ class BaydinReading {
     required this.myanmarBirthDateLabel,
     required this.myanmarBirthYear,
     required this.birthWeekday,
+    required this.nakshatraProfile,
     required this.nameWeekday,
     required this.nameCompatibilityLabelMm,
     required this.nameCompatibilityNoteMm,
@@ -474,6 +477,7 @@ class BaydinReading {
   final String myanmarBirthDateLabel;
   final int myanmarBirthYear;
   final MyanmarWeekday birthWeekday;
+  final MyanmarNakshatraProfile nakshatraProfile;
   final MyanmarWeekday? nameWeekday;
   final String nameCompatibilityLabelMm;
   final String nameCompatibilityNoteMm;

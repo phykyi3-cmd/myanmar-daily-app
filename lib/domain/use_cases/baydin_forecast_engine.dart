@@ -1,14 +1,20 @@
 import 'package:myanmar_daily_app/domain/models/baydin_forecast.dart';
 import 'package:myanmar_daily_app/domain/models/baydin_reading.dart';
+import 'package:myanmar_daily_app/domain/models/myanmar_nakshatra.dart';
 import 'package:myanmar_daily_app/domain/use_cases/myanmar_baydin_engine.dart';
+import 'package:myanmar_daily_app/domain/use_cases/myanmar_nakshatra_engine.dart';
 
-/// Deterministic offline forecast engine for Weekly (7-day), Monthly (30-day),
-/// Daily Auspicious Hours + Nagahle Direction, and 2-Person Myanmar Compatibility.
+/// Deterministic offline forecast engine for Past-Week Retrospective, Weekly (7-day),
+/// Monthly (30-day), Daily Auspicious Hours + Nagahle Direction, and 2-Person Myanmar Compatibility.
 class BaydinForecastEngine {
-  BaydinForecastEngine({MyanmarBaydinEngine? baseEngine})
-      : _base = baseEngine ?? MyanmarBaydinEngine();
+  BaydinForecastEngine({
+    MyanmarBaydinEngine? baseEngine,
+    MyanmarNakshatraEngine? nakshatraEngine,
+  })  : _base = baseEngine ?? MyanmarBaydinEngine(),
+        _nakshatra = nakshatraEngine ?? const MyanmarNakshatraEngine();
 
   final MyanmarBaydinEngine _base;
+  final MyanmarNakshatraEngine _nakshatra;
 
   static const List<String> _gregorianMonthsMm = [
     'ဇန်နဝါရီ',
@@ -163,13 +169,26 @@ class BaydinForecastEngine {
       rawScore += reading.isBummiYear ? -1 : 1;
     }
 
+    // Real Astronomical Lunar Nakshatra Transit + 9-fold Tara Bala against user's Birth Nakshatra
+    final transitNakshatra = _nakshatra.lunarNakshatraForDate(date);
+    final taraBala = TaraBalaState.fromDistance(
+      reading.nakshatraProfile.lunarNakshatra.zeroIndex,
+      transitNakshatra.zeroIndex,
+    );
+    if (taraBala.scoreDelta >= 2) {
+      rawScore += 1;
+    } else if (taraBala.scoreDelta <= -2) {
+      rawScore -= 1;
+    }
+
     final clampedScore = rawScore.clamp(1, 5);
     final level = clampedScore >= 4
         ? DayEnergyLevel.lucky
         : (clampedScore <= 2 ? DayEnergyLevel.caution : DayEnergyLevel.balanced);
 
-    final relationTag =
-        tags.isEmpty ? '${dayPlanet.labelMm}ဓာတ် ပုံမှန်' : tags.take(2).join(' • ');
+    final relationTag = tags.isEmpty
+        ? '${dayPlanet.labelMm}ဓာတ် • ${taraBala.shortLabelMm}'
+        : '${tags.take(2).join(' • ')} • ${taraBala.shortLabelMm}';
 
     final briefNote = _buildDailyBriefNote(
       level: level,
@@ -196,6 +215,193 @@ class BaydinForecastEngine {
       nagahleMm: summary.nagahleMm,
       relationTagMm: relationTag,
       briefNoteMm: briefNote,
+      transitNakshatraNameMm: transitNakshatra.nameMm,
+      taraBala: taraBala,
+    );
+  }
+
+  /// Generates a deterministic Past-7-Day Retrospective ("ပြီးခဲ့တဲ့အပတ် ဘာဖြစ်ခဲ့နိုင်လဲ")
+  /// and Cause-to-Future Forecast ("ရှေ့ဆက် ဘာဖြစ်နိုင်လဲ") from real Lunar Nakshatra Tara Bala
+  /// transits, Myanmar Calendar flags, Mahabote House, and Thet-Yauk.
+  PastWeekBaydinForecast calculatePastWeekForecast({
+    required BaydinReading reading,
+    int pastWeeksBack = 1,
+  }) {
+    final safeWeeksBack = pastWeeksBack.clamp(1, 8);
+    final ref = DateTime(
+      reading.referenceDate.year,
+      reading.referenceDate.month,
+      reading.referenceDate.day,
+    );
+    final pastEnd = ref.subtract(Duration(days: 1 + (safeWeeksBack - 1) * 7));
+    final pastStart = pastEnd.subtract(const Duration(days: 6));
+
+    final transits = List<DailyTransitOutlook>.generate(
+      7,
+      (i) => evaluateDay(
+        date: pastStart.add(Duration(days: i)),
+        reading: reading,
+      ),
+    );
+
+    final upcomingTransits = List<DailyTransitOutlook>.generate(
+      7,
+      (i) => evaluateDay(
+        date: ref.add(Duration(days: i)),
+        reading: reading,
+      ),
+    );
+
+    final pastAvg =
+        transits.fold<int>(0, (sum, d) => sum + d.score) / transits.length;
+    final upAvg = upcomingTransits.fold<int>(0, (sum, d) => sum + d.score) /
+        upcomingTransits.length;
+    final houseBonus = switch (reading.mahaboteHouse) {
+      MahaboteHouse.adipati || MahaboteHouse.yaza => 6,
+      MahaboteHouse.atun || MahaboteHouse.thike => 4,
+      MahaboteHouse.puti => 1,
+      MahaboteHouse.binga || MahaboteHouse.marana => -5,
+    };
+    final bummiAdj = reading.isBummiYear ? -6 : 3;
+    final seed = _periodSeed(
+      year: pastStart.year,
+      slot: _isoWeekIndex(pastStart) + safeWeeksBack * 3,
+      birth: reading.birthWeekday,
+      house: reading.mahaboteHouse,
+      focus: reading.focus,
+    );
+
+    final pastScore =
+        (pastAvg * 17.5 + houseBonus + bummiAdj + (seed % 5) - 2)
+            .round()
+            .clamp(44, 95);
+    final upcomingScore =
+        (upAvg * 17.5 + houseBonus + bummiAdj + ((seed + 3) % 5) - 2)
+            .round()
+            .clamp(46, 96);
+
+    final luckyDays =
+        transits.where((d) => d.energyLevel == DayEnergyLevel.lucky).toList()
+          ..sort((a, b) => b.score.compareTo(a.score));
+    final cautionDays =
+        transits.where((d) => d.energyLevel == DayEnergyLevel.caution).toList()
+          ..sort((a, b) => a.score.compareTo(b.score));
+    final strongestGood = luckyDays.isNotEmpty
+        ? luckyDays.first
+        : ([...transits]..sort((a, b) => b.score.compareTo(a.score))).first;
+    final strongestCaution = cautionDays.isNotEmpty
+        ? cautionDays.first
+        : ([...transits]..sort((a, b) => a.score.compareTo(b.score))).first;
+
+    final nakhat = reading.nakshatraProfile.birthNakhat;
+    final lunar = reading.nakshatraProfile.lunarNakshatra;
+
+    final summaryTitle = cautionDays.length >= 3
+        ? 'စိတ်ဖိစီးမှုနှင့် အပြောင်းအလဲများခဲ့သော အတိတ်အပတ်'
+        : luckyDays.length >= 3
+            ? 'အခွင့်အလမ်းနှင့် သက်သာရာရခဲ့သော အတိတ်အပတ်'
+            : 'အတက်အကျ ရောထွေးဖြတ်သန်းခဲ့ရသော အတိတ်အပတ်';
+
+    final headline =
+        '${reading.name} (${nakhat.titleMm} • ${lunar.nameMm}) အတွက် ပြီးခဲ့သော ၇ ရက်အတွင်း '
+        'ကံကောင်းရက် (${toMyanmarDigits(luckyDays.length)}) ရက်နှင့် ဖိစီး/သတိပြုရက် (${toMyanmarDigits(cautionDays.length)}) ရက် ဖြတ်သန်းခဲ့ရပြီး '
+        '${strongestCaution.weekdayLabelMm} (${formatGregorianDayMm(strongestCaution.date)}) ဝန်းကျင်တွင် စိတ်ရှုပ်/အပိုကုန်ကျမှု၊ '
+        '${strongestGood.weekdayLabelMm} (${formatGregorianDayMm(strongestGood.date)}) ဝန်းကျင်တွင် အဆင်ပြေသက်သာမှု ကြုံခဲ့နိုင်ပါသည်။';
+
+    final likelyEvents = <PastWeekLikelyEvent>[
+      _buildCautionLikelyEvent(strongestCaution, reading, seed),
+      _buildPositiveLikelyEvent(strongestGood, reading, seed),
+      _buildNakshatraShiftEvent(transits, reading, seed),
+    ];
+
+    final mindHomePast = _buildPastMindHome(
+      reading: reading,
+      cautionDay: strongestCaution,
+      goodDay: strongestGood,
+      cautionCount: cautionDays.length,
+    );
+    final workSocialPast = _buildPastWorkSocial(
+      reading: reading,
+      cautionDay: strongestCaution,
+      goodDay: strongestGood,
+      seed: seed,
+    );
+    final financePast = _buildPastFinance(
+      reading: reading,
+      cautionDay: strongestCaution,
+      goodDay: strongestGood,
+      pastScore: pastScore,
+    );
+    final healthEnergyPast = _buildPastHealthEnergy(
+      reading: reading,
+      cautionDay: strongestCaution,
+      cautionCount: cautionDays.length,
+    );
+
+    final reflections = transits
+        .map(
+          (d) => PastWeekDayReflection(
+            transit: d,
+            pastEventNoteMm: _buildPastDayReflectionNote(d, reading),
+          ),
+        )
+        .toList();
+
+    final upcomingSortedBest = [...upcomingTransits]
+      ..sort((a, b) => b.score.compareTo(a.score));
+    final upcomingSortedLow = [...upcomingTransits]
+      ..sort((a, b) => a.score.compareTo(b.score));
+    final nextPeak = upcomingSortedBest.first;
+    final nextDip = upcomingSortedLow.first;
+    final diffScore = upcomingScore - pastScore;
+
+    final nextTrendTitle = diffScore >= 5
+        ? 'အတိတ်ဖိစီးမှု ပြေလျော့ပြီး ရှေ့ရက်များ ကံတက်လာမည် (+${toMyanmarDigits(diffScore)}%)'
+        : diffScore <= -5
+            ? 'ရှေ့ရက်များတွင် အလျင်စလိုမလုပ်ဘဲ ထိန်းညှိသင့် (${toMyanmarDigits(diffScore)}%)'
+            : 'တည်ငြိမ်စွာ ရှေ့ဆက်ပြီး ရက်ကောင်းတွင် အခွင့်အလမ်းပေါ်မည်';
+
+    final nextTurningDate =
+        '${nextPeak.weekdayLabelMm} (${formatGregorianDayMm(nextPeak.date)}) — ${nextPeak.transitNakshatraNameMm} (${nextPeak.taraBala?.shortLabelMm ?? ''})';
+
+    final nextLikelyOutlook = diffScore >= 5
+        ? 'ပြီးခဲ့သောအပတ်က ကြုံခဲ့ရသော ${strongestCaution.taraBala?.shortLabelMm ?? 'ဂြိုဟ်အားနည်း'} အရှိန်နှင့် စိတ်ရှုပ်ထွေးမှုများ လျော့ပါးသွားပြီဖြစ်၍ '
+            'လာမည့် ${nextPeak.weekdayLabelMm} (${formatGregorianDayMm(nextPeak.date)}) ဝန်းကျင်တွင် ကြန့်ကြာနေသော အလုပ်/ငွေကြေးကိစ္စ ပြန်ပွင့်လန်းခြင်း၊ သတင်းကောင်းရခြင်း ဖြစ်နိုင်ပါသည်။ '
+            'သို့သော် ${nextDip.weekdayLabelMm} (${formatGregorianDayMm(nextDip.date)}) တွင် ငွေထွက်/စကားများမှု ရှောင်ပါ။'
+        : 'ပြီးခဲ့သောအပတ်၏ ${nakhat.titleMm} နှင့် ${reading.currentThetYaukPlanet.labelMm}သက်ရောက် အရှိန်ကြောင့် လာမည့်ရက်များတွင် အလုပ်တာဝန်ပိုများခြင်း သို့မဟုတ် အသေးအဖွဲကုန်ကျစရိတ် ထပ်ပေါ်နိုင်ပါသည်။ '
+            '${nextDip.weekdayLabelMm} (${formatGregorianDayMm(nextDip.date)}) တွင် အရေးကြီးဆုံးဖြတ်ချက်မချဘဲ ${nextPeak.weekdayLabelMm} (${formatGregorianDayMm(nextPeak.date)}) တွင် ဆောင်ရွက်ပါက အောင်မြင်မည်။';
+
+    final clearingYadaya =
+        'ပြီးခဲ့သောအပတ်က ကျန်ရှိနေသော အညံ့ဓာတ်ပြေပျောက်စေရန် ${nextPeak.weekdayLabelMm} (${formatGregorianDayMm(nextPeak.date)}) နံနက်တွင် '
+        '${reading.prescription.flowerTitleMm} (${reading.prescription.flowerCountLabelMm}) နှင့် သောက်ရေချမ်းကပ်လှူပြီး '
+        '${lunar.rulingPlanetMm}အတွက် မေတ္တာပို့ အမျှဝေပါ။';
+
+    final rangeLabel =
+        '${formatGregorianDayMm(pastStart)} – ${formatGregorianDayMm(pastEnd)} ${toMyanmarDigits(pastEnd.year)}';
+    final mmSpan =
+        '${transits.first.myanmarDateShort} – ${transits.last.myanmarDateShort}';
+
+    return PastWeekBaydinForecast(
+      pastStart: pastStart,
+      pastEnd: pastEnd,
+      rangeLabelMm: rangeLabel,
+      myanmarSpanMm: mmSpan,
+      pastScore: pastScore,
+      upcomingScore: upcomingScore,
+      luckyDaysCount: luckyDays.length,
+      cautionDaysCount: cautionDays.length,
+      summaryTitleMm: summaryTitle,
+      headlineMm: headline,
+      likelyEvents: likelyEvents,
+      mindHomePastMm: mindHomePast,
+      workSocialPastMm: workSocialPast,
+      financePastMm: financePast,
+      healthEnergyPastMm: healthEnergyPast,
+      days: reflections,
+      nextTrendTitleMm: nextTrendTitle,
+      nextLikelyOutlookMm: nextLikelyOutlook,
+      nextTurningDateMm: nextTurningDate,
+      clearingYadayaMm: clearingYadaya,
     );
   }
 
@@ -1011,5 +1217,181 @@ class BaydinForecastEngine {
     required String cautionShort,
   }) {
     return 'ယခုလအတွင်း $cautionShort ရက်များ၌ ညဘက်ခရီးဝေးနှင့် အလုပ်ပင်ပန်းလွန်းခြင်းကို ဆင်ခြင်ပါ။ ခရီးသွားလာခြင်းနှင့် အပြောင်းအလဲများအတွက် $safeDirection အရပ်သည် ဘေးကင်းအကျိုးပေးမည်။';
+  }
+
+  PastWeekLikelyEvent _buildCautionLikelyEvent(
+    DailyTransitOutlook day,
+    BaydinReading reading,
+    int seed,
+  ) {
+    final tara = day.taraBala;
+    final triggers = <String>[
+      if (day.isPyathada) 'ပြဿဒါး',
+      if (day.isAfternoonPyathada) 'မွန်းလွဲပြဿဒါး',
+      if (tara != null) '${day.transitNakshatraNameMm} (${tara.shortLabelMm})',
+      if (day.planet == _enemyPairs[reading.birthWeekday]) 'ရန်ဖက်နံ',
+    ];
+    final likelihood = (day.score <= 2 ? 78 : 64) + (seed % 9);
+
+    final String prediction;
+    if (day.isPyathada || tara == TaraBalaState.vipat || tara == TaraBalaState.vadha) {
+      prediction =
+          'မျှော်မှန်းမထားသော အပိုကုန်ကျစရိတ်ထွက်ခြင်း၊ စီစဉ်ထားသည့်ကိစ္စ ရုတ်တရက်နှောင့်နှေးခြင်း သို့မဟုတ် စိတ်မကြည်လင်/ပင်ပန်းခြင်းမျိုး ကြုံခဲ့နိုင်ပါသည်။';
+    } else if (tara == TaraBalaState.pratyak || day.planet == _enemyPairs[reading.birthWeekday]) {
+      prediction =
+          'အလုပ် သို့မဟုတ် မိသားစု/မိတ်ဆွေကြားတွင် စကားအမြင်မတူမှုအသေးစား၊ အလုပ်ဖိစီးမှု သို့မဟုတ် တွေးပူစရာတစ်ခုခု ဝင်ခဲ့နိုင်ပါသည်။';
+    } else {
+      prediction =
+          'လုပ်စရာကိစ္စများ စုပြုံလာ၍ အနည်းငယ်ပင်ပန်းခြင်း၊ အိပ်ရေးမဝခြင်း သို့မဟုတ် စိတ်အာရုံပျံ့လွင့်ခြင်း ဖြစ်ခဲ့နိုင်ပါသည်။';
+    }
+
+    return PastWeekLikelyEvent(
+      categoryLabelMm: 'ဖိစီးမှု / သတိပြုခဲ့ရဖွယ်',
+      dateLabelMm: '${day.weekdayLabelMm} (${formatGregorianDayMm(day.date)})',
+      triggerReasonMm: triggers.isEmpty ? day.relationTagMm : triggers.join(' • '),
+      eventPredictionMm: prediction,
+      likelihoodPercent: likelihood.clamp(58, 92),
+      isPositive: false,
+    );
+  }
+
+  PastWeekLikelyEvent _buildPositiveLikelyEvent(
+    DailyTransitOutlook day,
+    BaydinReading reading,
+    int seed,
+  ) {
+    final tara = day.taraBala;
+    final triggers = <String>[
+      if (day.isYatyaza) 'ရက်ရာဇာ',
+      if (day.isSabbath) 'ဥပုသ်နေ့',
+      if (tara != null) '${day.transitNakshatraNameMm} (${tara.shortLabelMm})',
+      if (day.planet == _friendPairs[reading.birthWeekday]) 'မိတ်ဖက်နံ',
+    ];
+    final likelihood = (day.score >= 4 ? 76 : 63) + ((seed + 2) % 10);
+
+    final String prediction;
+    if (tara == TaraBalaState.sampat || tara == TaraBalaState.paramaMitra) {
+      prediction =
+          'ငွေကြေးဝင်လာခြင်း၊ အရောင်းအဝယ်အဆင်ပြေခြင်း သို့မဟုတ် ဝမ်းသာစရာသတင်း/အခွင့်အလမ်းကောင်းတစ်ခုခု ကြုံခဲ့နိုင်ပါသည်။';
+    } else if (tara == TaraBalaState.sadhaka || day.isYatyaza) {
+      prediction =
+          'စိတ်ထဲတင်ထားသော အလုပ်တစ်ခု ပြီးမြောက်အောင်မြင်ခြင်း၊ မိတ်ဆွေကောင်း၏ အကူအညီရခြင်း သို့မဟုတ် အဆင်ပြေချောမွေ့မှု ရှိခဲ့နိုင်ပါသည်။';
+    } else {
+      prediction =
+          'စိတ်အေးချမ်းသာယာမှုရခြင်း၊ ချစ်ခင်သူများနှင့် နွေးထွေးစွာစကားပြောဖြစ်ခြင်း သို့မဟုတ် အခက်အခဲတစ်ခု သက်သာရာရခဲ့နိုင်ပါသည်။';
+    }
+
+    return PastWeekLikelyEvent(
+      categoryLabelMm: 'အဆင်ပြေ / လာဘ်ရွှင်ခဲ့ဖွယ်',
+      dateLabelMm: '${day.weekdayLabelMm} (${formatGregorianDayMm(day.date)})',
+      triggerReasonMm: triggers.isEmpty ? day.relationTagMm : triggers.join(' • '),
+      eventPredictionMm: prediction,
+      likelihoodPercent: likelihood.clamp(58, 91),
+      isPositive: true,
+    );
+  }
+
+  PastWeekLikelyEvent _buildNakshatraShiftEvent(
+    List<DailyTransitOutlook> transits,
+    BaydinReading reading,
+    int seed,
+  ) {
+    final midDay = transits[3];
+    final nakhat = reading.nakshatraProfile.birthNakhat;
+    final tara = midDay.taraBala;
+    final positive = tara?.isFavorable ?? (midDay.score >= 3);
+    final likelihood = 66 + ((seed + 5) % 14);
+
+    final String prediction = switch (nakhat) {
+      MyanmarBirthNakhat.nat =>
+        'နတ်နက္ခတ်အရှိန်ကြောင့် ပြီးခဲ့သောအပတ်အလယ် (${formatGregorianDayMm(midDay.date)} ဝန်းကျင်) တွင် စိတ်ခံစားချက်အပြောင်းအလဲ သို့မဟုတ် မိသားစု/မိတ်ဆွေကိစ္စတစ်ခုကို စိတ်ပါဝင်စားစွာ ဖြေရှင်းပေးခဲ့ရနိုင်ပါသည်။',
+      MyanmarBirthNakhat.lu =>
+        'လူနက္ခတ်အရှိန်ကြောင့် ပြီးခဲ့သောအပတ်အလယ် (${formatGregorianDayMm(midDay.date)} ဝန်းကျင်) တွင် ငွေကြေး/အလုပ်အစီအစဉ်တစ်ခုကို သေချာတွက်ချက် ဆုံးဖြတ်ခဲ့ရနိုင်ပါသည်။',
+      MyanmarBirthNakhat.bilu =>
+        'ဘီလူးနက္ခတ်အရှိန်ကြောင့် ပြီးခဲ့သောအပတ်အလယ် (${formatGregorianDayMm(midDay.date)} ဝန်းကျင်) တွင် စိန်ခေါ်မှုတစ်ခုကို ကိုယ်တိုင်ပြတ်ပြတ်သားသား ဦးဆောင်ဖြေရှင်းခဲ့ရနိုင်ပါသည်။',
+    };
+
+    return PastWeekLikelyEvent(
+      categoryLabelMm: 'မွေးနက္ခတ် (${nakhat.titleMm}) အကျိုးသက်ရောက်မှု',
+      dateLabelMm: '${midDay.weekdayLabelMm} (${formatGregorianDayMm(midDay.date)})',
+      triggerReasonMm:
+          '${midDay.transitNakshatraNameMm} • ${tara?.labelMm ?? midDay.relationTagMm}',
+      eventPredictionMm: prediction,
+      likelihoodPercent: likelihood.clamp(60, 86),
+      isPositive: positive,
+    );
+  }
+
+  String _buildPastMindHome({
+    required BaydinReading reading,
+    required DailyTransitOutlook cautionDay,
+    required DailyTransitOutlook goodDay,
+    required int cautionCount,
+  }) {
+    final nakhat = reading.nakshatraProfile.birthNakhat;
+    if (cautionCount >= 2 || reading.isBummiYear) {
+      return '${nakhat.titleMm} နှင့် ${reading.mahaboteHouse.titleMm} အရှိန်ကြောင့် ${cautionDay.weekdayLabelMm} (${formatGregorianDayMm(cautionDay.date)}) ဝန်းကျင်တွင် အတွေးများခြင်း၊ စိတ်အနည်းငယ်လေးခြင်း သို့မဟုတ် အိမ်တွင်း/ချစ်သူနှင့် စကားအမြင်မတူမှုအသေးစား ကြုံခဲ့နိုင်ပြီး ${goodDay.weekdayLabelMm} တွင် ပြန်လည်အေးချမ်းသွားနိုင်ပါသည်။';
+    }
+    return 'ပြီးခဲ့သော ၇ ရက်တွင် စိတ်ပိုင်းဆိုင်ရာအတော်အသင့် တည်ငြိမ်ခဲ့ပြီး ${goodDay.weekdayLabelMm} (${formatGregorianDayMm(goodDay.date)}) တွင် မိသားစု/ချစ်ခင်သူများနှင့် နွေးထွေးအေးချမ်းသော အချိန်ရခဲ့နိုင်ပါသည်။';
+  }
+
+  String _buildPastWorkSocial({
+    required BaydinReading reading,
+    required DailyTransitOutlook cautionDay,
+    required DailyTransitOutlook goodDay,
+    required int seed,
+  }) {
+    final variants = [
+      'အလုပ်နှင့် လူမှုရေးတွင် ${cautionDay.weekdayLabelMm} (${formatGregorianDayMm(cautionDay.date)}) ၌ အလုပ်တာဝန်များခြင်း သို့မဟုတ် အစီအစဉ်နှောင့်နှေးခြင်း ကြုံခဲ့နိုင်သော်လည်း ${goodDay.weekdayLabelMm} (${formatGregorianDayMm(goodDay.date)}) တွင် မိတ်ဆွေ/လုပ်ဖော်ကိုင်ဖက်အကူအညီဖြင့် ရှေ့ဆက်နိုင်ခဲ့ဖွယ်ရှိသည်။',
+      '${reading.nakshatraProfile.lunarNakshatra.nameMm} အရှိန်ကြောင့် ပြီးခဲ့သောအပတ်တွင် အလုပ်ဟောင်းတစ်ခု ပြန်ကိုင်တွယ်ရခြင်း သို့မဟုတ် ဆက်သွယ်ရေး/ညှိနှိုင်းမှုတစ်ခု အရေးပါခဲ့နိုင်ပြီး ${goodDay.weekdayLabelMm} တွင် ရလဒ်ကောင်းမြင်ခဲ့ရနိုင်သည်။',
+    ];
+    return variants[seed % variants.length];
+  }
+
+  String _buildPastFinance({
+    required BaydinReading reading,
+    required DailyTransitOutlook cautionDay,
+    required DailyTransitOutlook goodDay,
+    required int pastScore,
+  }) {
+    if (pastScore < 68 || reading.isBummiYear) {
+      return 'ငွေကြေးပိုင်းတွင် ${cautionDay.weekdayLabelMm} (${formatGregorianDayMm(cautionDay.date)}) ဝန်းကျင်၌ မထင်မှတ်သော အိမ်သုံး/လူမှုရေး အပိုကုန်ကျစရိတ် ထွက်ခဲ့နိုင်ပြီး လက်ထဲငွေအဝင်အထွက် အနည်းငယ်ကျပ်သလို ခံစားခဲ့ရနိုင်ပါသည်။';
+    }
+    return 'ငွေကြေးပိုင်းတွင် ပုံမှန်လည်ပတ်နိုင်ခဲ့ပြီး ${goodDay.weekdayLabelMm} (${formatGregorianDayMm(goodDay.date)}) ဝန်းကျင်၌ ဝင်ငွေ/အရောင်းအဝယ် အဆင်ပြေခြင်း သို့မဟုတ် စိတ်သက်သာရာရစေသည့် ငွေရေးကြေးရေးသတင်း ရခဲ့နိုင်ပါသည်။';
+  }
+
+  String _buildPastHealthEnergy({
+    required BaydinReading reading,
+    required DailyTransitOutlook cautionDay,
+    required int cautionCount,
+  }) {
+    if (cautionCount >= 2) {
+      return '${cautionDay.weekdayLabelMm} (${formatGregorianDayMm(cautionDay.date)}) ဝန်းကျင်တွင် ကိုယ်လက်ညောင်းညာခြင်း၊ ခေါင်းအနည်းငယ်လေးခြင်း သို့မဟုတ် အိပ်ရေးမဝဘဲ ပင်ပန်းသလို ဖြစ်ခဲ့နိုင်ပါသည်။';
+    }
+    return 'ကျန်းမာရေးအနေဖြင့် ကြီးကြီးမားမားမရှိဘဲ ပုံမှန်ကောင်းမွန်ခဲ့ဖွယ်ရှိသော်လည်း အလုပ်များသည့်ရက် (${cautionDay.weekdayLabelMm}) တွင် အနည်းငယ်ပင်ပန်းနွမ်းနယ်မှု ရှိခဲ့နိုင်ပါသည်။';
+  }
+
+  String _buildPastDayReflectionNote(
+    DailyTransitOutlook day,
+    BaydinReading reading,
+  ) {
+    final tara = day.taraBala;
+    if (day.energyLevel == DayEnergyLevel.caution) {
+      if (day.isPyathada) {
+        return 'ပြဿဒါး + ${tara?.shortLabelMm ?? 'အားနည်း'} • အစီအစဉ်နှောင့်နှေးမှု၊ အပိုစရိတ် သို့မဟုတ် စိတ်မကြည်လင်မှု ကြုံခဲ့နိုင်';
+      }
+      return tara?.pastHintMm ??
+          'စိတ်ဖိစီးမှုအသေးစား သို့မဟုတ် စကားအမြင်မတူမှု ရှိခဲ့နိုင်သောရက်';
+    }
+    if (day.energyLevel == DayEnergyLevel.lucky) {
+      if (day.isYatyaza) {
+        return 'ရက်ရာဇာ + ${tara?.shortLabelMm ?? 'ကံကောင်း'} • အလုပ်အဆင်ပြေခြင်း၊ ငွေဝင်/သတင်းကောင်းရခြင်း ဖြစ်ခဲ့နိုင်';
+      }
+      return tara?.pastHintMm ??
+          'စိတ်ချမ်းမြေ့မှုနှင့် အဆင်ပြေချောမွေ့မှု ရှိခဲ့နိုင်သောရက်';
+    }
+    return tara != null
+        ? '${tara.shortLabelMm} • ${tara.pastHintMm}'
+        : 'နေ့စဉ်လုပ်ငန်းများ ပုံမှန်တည်ငြိမ်စွာ ဖြတ်သန်းခဲ့နိုင်သောရက်';
   }
 }

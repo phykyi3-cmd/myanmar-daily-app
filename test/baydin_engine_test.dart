@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:myanmar_daily_app/domain/models/baydin_forecast.dart';
 import 'package:myanmar_daily_app/domain/models/baydin_reading.dart';
+import 'package:myanmar_daily_app/domain/models/myanmar_nakshatra.dart';
 import 'package:myanmar_daily_app/domain/use_cases/baydin_forecast_engine.dart';
 import 'package:myanmar_daily_app/domain/use_cases/myanmar_baydin_engine.dart';
+import 'package:myanmar_daily_app/domain/use_cases/myanmar_nakshatra_engine.dart';
 import 'package:myanmar_daily_app/ui/features/baydin/view_models/baydin_view_model.dart';
 import 'package:myanmar_daily_app/ui/features/baydin/views/baydin_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -342,12 +344,25 @@ void main() {
     );
     await tester.enterText(find.byType(TextField), 'Sithu Min');
     await tester.pump();
-    await tester.ensureVisible(find.text('တစ်ပတ်စာ').first);
-    await tester.tap(find.text('တစ်ပတ်စာ').first);
+    final weeklyChip = find.text('တစ်ပတ်စာ').first;
+    await tester.scrollUntilVisible(
+      weeklyChip,
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(weeklyChip);
+    await tester.pumpAndSettle();
+    await tester.tap(weeklyChip);
     await tester.pumpAndSettle();
 
     final calcBtn = find.text('ဗေဒင်မေးမည် (တွက်ချက်မည်)');
+    await tester.scrollUntilVisible(
+      calcBtn,
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.ensureVisible(calcBtn);
+    await tester.pumpAndSettle();
     await tester.tap(calcBtn);
     await tester.pumpAndSettle();
 
@@ -386,5 +401,138 @@ void main() {
     vm.setCompatPersonB(MyanmarWeekday.friday);
     await tester.pumpAndSettle();
     expect(find.textContaining('ဥဿာ – စိန်ပန်း – ဒန်းလှ – ကိုရှာ'), findsOneWidget);
+  });
+
+  test('MyanmarNakshatraEngine computes authentic 3-class Nakhat, 27 Lunar Mansions, Rashi & Past-Week Retrospective', () {
+    const nakshatraEngine = MyanmarNakshatraEngine();
+    final baseEngine = MyanmarBaydinEngine(nakshatraEngine: nakshatraEngine);
+    final forecastEngine = BaydinForecastEngine(
+      baseEngine: baseEngine,
+      nakshatraEngine: nakshatraEngine,
+    );
+
+    // 1. Classical Myanmar 3-Class Nakhat rule: 1=Nat, 2=Lu, 0=Bilu
+    expect(MyanmarBirthNakhat.fromMyanmarYear(1357), MyanmarBirthNakhat.nat);
+    expect(MyanmarBirthNakhat.fromMyanmarYear(1358), MyanmarBirthNakhat.lu);
+    expect(MyanmarBirthNakhat.fromMyanmarYear(1359), MyanmarBirthNakhat.bilu);
+    expect(MyanmarNakshatraEngine.nakshatras27.length, 27);
+
+    // 2. Full birth profile for 1995-05-10 (Myanmar year 1357 -> 1357 % 3 == 1 -> နတ်နက္ခတ်)
+    final refDate = DateTime(2026, 12, 8);
+    final reading = baseEngine.calculateReading(
+      name: 'Sithu Min',
+      birthDate: DateTime(1995, 5, 10),
+      gender: BaydinGender.male,
+      referenceDate: refDate,
+    );
+    final profile = reading.nakshatraProfile;
+    expect(profile.myanmarBirthYear, 1357);
+    expect(profile.birthNakhat, MyanmarBirthNakhat.nat);
+    expect(profile.formulaProofMm, contains('နတ်နက္ခတ်'));
+    expect(profile.lunarNakshatra.number, inInclusiveRange(1, 27));
+    expect(profile.pada, inInclusiveRange(1, 4));
+    expect(profile.rashiMm, contains('ရာသီ'));
+
+    // Different birth dates produce distinct sidereal Moon longitudes
+    final otherProfile = nakshatraEngine.calculateBirthProfile(
+      birthDate: DateTime(1996, 8, 22),
+      referenceDate: refDate,
+    );
+    expect(otherProfile.birthNakhat, MyanmarBirthNakhat.lu);
+    expect(otherProfile.siderealMoonDeg, isNot(equals(profile.siderealMoonDeg)));
+
+    // 3. Past 7-Day Retrospective ("ပြီးခဲ့တဲ့အပတ် ဘာဖြစ်ခဲ့နိုင်လဲ")
+    final past1 = forecastEngine.calculatePastWeekForecast(
+      reading: reading,
+      pastWeeksBack: 1,
+    );
+    final past2 = forecastEngine.calculatePastWeekForecast(
+      reading: reading,
+      pastWeeksBack: 2,
+    );
+    expect(past1.days.length, 7);
+    expect(past1.pastStart, DateTime(2026, 12, 1));
+    expect(past1.pastEnd, DateTime(2026, 12, 7));
+    expect(past2.pastEnd, DateTime(2026, 11, 30));
+    expect(past1.likelyEvents.length, 3);
+    expect(past1.days.every((d) => d.transit.transitNakshatraNameMm.isNotEmpty), isTrue);
+    expect(past1.days.every((d) => d.transit.taraBala != null), isTrue);
+    expect(past1.nextLikelyOutlookMm, isNotEmpty);
+    expect(past1.clearingYadayaMm, isNotEmpty);
+  });
+
+  testWidgets('BaydinScreen shows live Birth Nakshatra preview, full Nakshatra card, and Past 7-Day tab', (tester) async {
+    final vm = BaydinViewModel(clock: () => DateTime(2026, 12, 8));
+    await vm.loadAll(now: DateTime(2026, 12, 8));
+
+    await tester.pumpWidget(
+      MaterialApp(home: BaydinScreen(viewModel: vm)),
+    );
+    await tester.pumpAndSettle();
+
+    // Live Birth Nakshatra preview renders immediately under Birth Date before asking Baydin
+    expect(find.textContaining('မွေးနက္ခတ် • နတ်နက္ခတ်'), findsOneWidget);
+
+    // Select Past 7 Days period and ask Baydin
+    final pastChip = find.text('အတိတ် ၇ ရက်').first;
+    await tester.scrollUntilVisible(
+      pastChip,
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(pastChip);
+    await tester.pumpAndSettle();
+    await tester.tap(pastChip);
+    await tester.pumpAndSettle();
+
+    final calcBtn = find.text('ဗေဒင်မေးမည် (တွက်ချက်မည်)');
+    await tester.scrollUntilVisible(
+      calcBtn,
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(calcBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(calcBtn);
+    await tester.pumpAndSettle();
+
+    // Verify Past 7-Day Retrospective sections render cleanly
+    await tester.scrollUntilVisible(
+      find.textContaining('ပြီးခဲ့တဲ့အပတ် ဘာတွေဖြစ်ခဲ့နိုင်လဲ'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.textContaining('ပြီးခဲ့တဲ့အပတ် ဘာတွေဖြစ်ခဲ့နိုင်လဲ'), findsOneWidget);
+
+    // Tap interactive accuracy self-check
+    final exactBtn = find.text('တော်တော်မှန်တယ် ✓');
+    await tester.scrollUntilVisible(
+      exactBtn,
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(exactBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(exactBtn);
+    await tester.pumpAndSettle();
+    expect(vm.pastWeekAccuracyVote, 'exact');
+
+    // Verify Future Outlook section
+    await tester.scrollUntilVisible(
+      find.textContaining('ရှေ့ဆက် ဘာဖြစ်နိုင်လဲ?'),
+      350,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.textContaining('ရှေ့ဆက် ဘာဖြစ်နိုင်လဲ?'), findsOneWidget);
+
+    // Switch to Mahabote and verify full Birth Nakshatra Detail Card
+    vm.setActivePeriod(BaydinForecastPeriod.mahabote);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.textContaining('မွေးဖွားနက္ခတ် အသေးစိတ်တွက်ချက်မှု'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.textContaining('မွေးဖွားနက္ခတ် အသေးစိတ်တွက်ချက်မှု'), findsOneWidget);
   });
 }

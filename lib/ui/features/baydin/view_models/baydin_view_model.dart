@@ -3,8 +3,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:myanmar_daily_app/domain/models/baydin_forecast.dart';
 import 'package:myanmar_daily_app/domain/models/baydin_reading.dart';
+import 'package:myanmar_daily_app/domain/models/myanmar_nakshatra.dart';
 import 'package:myanmar_daily_app/domain/use_cases/baydin_forecast_engine.dart';
 import 'package:myanmar_daily_app/domain/use_cases/myanmar_baydin_engine.dart';
+import 'package:myanmar_daily_app/domain/use_cases/myanmar_nakshatra_engine.dart';
 
 /// Three primary sub-views inside the 'ဗေဒင်/ယတြာ' tab.
 enum BaydinSection { calculator, compatibility, calendar }
@@ -18,14 +20,20 @@ class BaydinViewModel extends ChangeNotifier {
   BaydinViewModel({
     MyanmarBaydinEngine? engine,
     BaydinForecastEngine? forecastEngine,
+    MyanmarNakshatraEngine? nakshatraEngine,
     DateTime Function()? clock,
-  })  : _engine = engine ?? MyanmarBaydinEngine(),
-        _forecastEngine =
-            forecastEngine ?? BaydinForecastEngine(baseEngine: engine),
+  })  : _engine = engine ?? MyanmarBaydinEngine(nakshatraEngine: nakshatraEngine),
+        _forecastEngine = forecastEngine ??
+            BaydinForecastEngine(
+              baseEngine: engine,
+              nakshatraEngine: nakshatraEngine,
+            ),
+        _nakshatraEngine = nakshatraEngine ?? const MyanmarNakshatraEngine(),
         _clock = clock ?? DateTime.now;
 
   final MyanmarBaydinEngine _engine;
   final BaydinForecastEngine _forecastEngine;
+  final MyanmarNakshatraEngine _nakshatraEngine;
   final DateTime Function() _clock;
 
   static const _prefNameKey = 'baydin_saved_name_v1';
@@ -66,6 +74,15 @@ class BaydinViewModel extends ChangeNotifier {
   BaydinReading? _currentReading;
   BaydinReading? get currentReading => _currentReading;
 
+  int _pastWeeksBack = 1;
+  int get pastWeeksBack => _pastWeeksBack;
+
+  PastWeekBaydinForecast? _pastWeekForecast;
+  PastWeekBaydinForecast? get pastWeekForecast => _pastWeekForecast;
+
+  String? _pastWeekAccuracyVote;
+  String? get pastWeekAccuracyVote => _pastWeekAccuracyVote;
+
   int _weekOffset = 0;
   int get weekOffset => _weekOffset;
 
@@ -77,6 +94,13 @@ class BaydinViewModel extends ChangeNotifier {
 
   MonthlyBaydinForecast? _monthlyForecast;
   MonthlyBaydinForecast? get monthlyForecast => _monthlyForecast;
+
+  /// Live birth Nakshatra preview computed immediately from selected [birthDate].
+  MyanmarNakshatraProfile get previewNakshatraProfile =>
+      _nakshatraEngine.calculateBirthProfile(
+        birthDate: _birthDate,
+        referenceDate: _referenceNow,
+      );
 
   DailyAuspiciousGuide? _todayAuspiciousGuide;
   DailyAuspiciousGuide? get todayAuspiciousGuide => _todayAuspiciousGuide;
@@ -219,8 +243,10 @@ class BaydinViewModel extends ChangeNotifier {
   void clearReading() {
     if (_currentReading == null) return;
     _currentReading = null;
+    _pastWeekForecast = null;
     _weeklyForecast = null;
     _monthlyForecast = null;
+    _pastWeekAccuracyVote = null;
     notifyListeners();
   }
 
@@ -228,8 +254,10 @@ class BaydinViewModel extends ChangeNotifier {
     _nameInput = '';
     _hasSavedProfile = false;
     _currentReading = null;
+    _pastWeekForecast = null;
     _weeklyForecast = null;
     _monthlyForecast = null;
+    _pastWeekAccuracyVote = null;
     notifyListeners();
 
     final prefs = await SharedPreferences.getInstance();
@@ -280,6 +308,28 @@ class BaydinViewModel extends ChangeNotifier {
     if (_currentReading != null) {
       _recalculateReadingOnly();
     }
+    notifyListeners();
+  }
+
+  void shiftPastWeek(int delta) {
+    final next = (_pastWeeksBack + delta).clamp(1, 8);
+    if (next == _pastWeeksBack) return;
+    _pastWeeksBack = next;
+    _pastWeekAccuracyVote = null;
+    _recomputePeriodicForecasts();
+    notifyListeners();
+  }
+
+  void resetPastWeek() {
+    if (_pastWeeksBack == 1) return;
+    _pastWeeksBack = 1;
+    _pastWeekAccuracyVote = null;
+    _recomputePeriodicForecasts();
+    notifyListeners();
+  }
+
+  void setPastWeekAccuracyVote(String vote) {
+    _pastWeekAccuracyVote = vote;
     notifyListeners();
   }
 
@@ -355,10 +405,15 @@ class BaydinViewModel extends ChangeNotifier {
   void _recomputePeriodicForecasts() {
     final reading = _currentReading;
     if (reading == null) {
+      _pastWeekForecast = null;
       _weeklyForecast = null;
       _monthlyForecast = null;
       return;
     }
+    _pastWeekForecast = _forecastEngine.calculatePastWeekForecast(
+      reading: reading,
+      pastWeeksBack: _pastWeeksBack,
+    );
     final weekAnchor =
         reading.referenceDate.add(Duration(days: _weekOffset * 7));
     _weeklyForecast = _forecastEngine.calculateWeeklyForecast(
@@ -400,6 +455,8 @@ class BaydinViewModel extends ChangeNotifier {
     if (period != null) _activePeriod = period;
     if (referenceDate != null) _referenceNow = referenceDate;
 
+    _pastWeeksBack = 1;
+    _pastWeekAccuracyVote = null;
     _weekOffset = 0;
     _monthOffset = 0;
     _hasSavedProfile = true;

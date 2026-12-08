@@ -1,7 +1,9 @@
 import 'baydin_reading.dart';
+import 'myanmar_nakshatra.dart';
 
 /// Time horizon displayed in the Baydin reading area.
 enum BaydinForecastPeriod {
+  pastWeek(labelMm: 'အတိတ် ၇ ရက်', subtitleMm: 'ပြီးခဲ့တဲ့အပတ် ဟောကိန်း'),
   weekly(labelMm: 'တစ်ပတ်စာ', subtitleMm: '၇ ရက် ကံဇာတာ'),
   monthly(labelMm: 'တစ်လစာ', subtitleMm: '၁ လ ဟောစာတမ်း'),
   mahabote(labelMm: 'မဟာဘုတ် • ယတြာ', subtitleMm: 'ဇာတာခွင်နှင့် ယတြာ');
@@ -42,6 +44,8 @@ class DailyTransitOutlook {
     required this.nagahleMm,
     required this.relationTagMm,
     required this.briefNoteMm,
+    this.transitNakshatraNameMm = '',
+    this.taraBala,
   });
 
   final DateTime date;
@@ -58,6 +62,8 @@ class DailyTransitOutlook {
   final String nagahleMm;
   final String relationTagMm;
   final String briefNoteMm;
+  final String transitNakshatraNameMm;
+  final TaraBalaState? taraBala;
 }
 
 /// Deterministic 7-day weekly Myanmar Baydin forecast derived from calendar transits + Mahabote/Thet-Yauk.
@@ -240,4 +246,82 @@ class CompatibilityResult {
   final String businessAnalysisMm;
   final String sharedLuckyDayMm;
   final String harmonizingYadayaMm;
+}
+
+/// One concrete, date-pinned probable event deducted for a completed past week.
+class PastWeekLikelyEvent {
+  const PastWeekLikelyEvent({
+    required this.categoryLabelMm,
+    required this.dateLabelMm,
+    required this.triggerReasonMm,
+    required this.eventPredictionMm,
+    required this.likelihoodPercent,
+    required this.isPositive,
+  });
+
+  final String categoryLabelMm;
+  final String dateLabelMm;
+  final String triggerReasonMm;
+  final String eventPredictionMm;
+  final int likelihoodPercent;
+  final bool isPositive;
+}
+
+/// Day-by-day retrospective reflection combining Myanmar calendar + Lunar Nakshatra Tara Bala.
+class PastWeekDayReflection {
+  const PastWeekDayReflection({
+    required this.transit,
+    required this.pastEventNoteMm,
+  });
+
+  final DailyTransitOutlook transit;
+  final String pastEventNoteMm;
+}
+
+/// Deterministic Past 7-Day Retrospective ("ပြီးခဲ့တဲ့အပတ် ဘာဖြစ်ခဲ့နိုင်လဲ")
+/// and Cause-to-Future Outlook ("ရှေ့ဆက် ဘာဖြစ်နိုင်လဲ") powered by Lunar Nakshatra Tara Bala + Mahabote.
+class PastWeekBaydinForecast {
+  const PastWeekBaydinForecast({
+    required this.pastStart,
+    required this.pastEnd,
+    required this.rangeLabelMm,
+    required this.myanmarSpanMm,
+    required this.pastScore,
+    required this.upcomingScore,
+    required this.luckyDaysCount,
+    required this.cautionDaysCount,
+    required this.summaryTitleMm,
+    required this.headlineMm,
+    required this.likelyEvents,
+    required this.mindHomePastMm,
+    required this.workSocialPastMm,
+    required this.financePastMm,
+    required this.healthEnergyPastMm,
+    required this.days,
+    required this.nextTrendTitleMm,
+    required this.nextLikelyOutlookMm,
+    required this.nextTurningDateMm,
+    required this.clearingYadayaMm,
+  });
+
+  final DateTime pastStart;
+  final DateTime pastEnd;
+  final String rangeLabelMm;
+  final String myanmarSpanMm;
+  final int pastScore;
+  final int upcomingScore;
+  final int luckyDaysCount;
+  final int cautionDaysCount;
+  final String summaryTitleMm;
+  final String headlineMm;
+  final List<PastWeekLikelyEvent> likelyEvents;
+  final String mindHomePastMm;
+  final String workSocialPastMm;
+  final String financePastMm;
+  final String healthEnergyPastMm;
+  final List<PastWeekDayReflection> days;
+  final String nextTrendTitleMm;
+  final String nextLikelyOutlookMm;
+  final String nextTurningDateMm;
+  final String clearingYadayaMm;
 }
