@@ -459,6 +459,12 @@ void main() {
     expect(past1.days.every((d) => d.transit.taraBala != null), isTrue);
     expect(past1.nextLikelyOutlookMm, isNotEmpty);
     expect(past1.clearingYadayaMm, isNotEmpty);
+    expect(
+      past1.clearingYadayaMm.contains(
+        '(${reading.prescription.flowerCountLabelMm}) (${reading.prescription.flowerCountLabelMm})',
+      ),
+      isFalse,
+    );
   });
 
   testWidgets('BaydinScreen shows live Birth Nakshatra preview, full Nakshatra card, and Past 7-Day tab', (tester) async {

@@ -373,7 +373,7 @@ class BaydinForecastEngine {
 
     final clearingYadaya =
         'ပြီးခဲ့သောအပတ်က ကျန်ရှိနေသော အညံ့ဓာတ်ပြေပျောက်စေရန် ${nextPeak.weekdayLabelMm} (${formatGregorianDayMm(nextPeak.date)}) နံနက်တွင် '
-        '${reading.prescription.flowerTitleMm} (${reading.prescription.flowerCountLabelMm}) နှင့် သောက်ရေချမ်းကပ်လှူပြီး '
+        '${_formatFlowerOffering(reading.prescription)} နှင့် သောက်ရေချမ်းကပ်လှူပြီး '
         '${lunar.rulingPlanetMm}အတွက် မေတ္တာပို့ အမျှဝေပါ။';
 
     final rangeLabel =
@@ -726,7 +726,7 @@ class BaydinForecastEngine {
       luckyColorHex: reading.prescription.wearPrimaryHex,
       luckyDirectionMm: safeDirection,
       monthlyYadayaMm:
-          'ယခုလအတွင်း ဥပုသ်နေ့ (${sabbathDates.isNotEmpty ? formatGregorianDayMm(sabbathDates.first.date) : bestShort}) သို့မဟုတ် မိမိမွေးနံနေ့ နံနက်ပိုင်းတွင် ${reading.prescription.flowerTitleMm} (${reading.prescription.flowerCountLabelMm}) နှင့် ${reading.prescription.almsTitleMm} တို့ကို ဘုရားရှင်အား ရည်မှန်းကပ်လှူပြီး လိုရာဆုတောင်းပါ။',
+          'ယခုလအတွင်း ဥပုသ်နေ့ (${sabbathDates.isNotEmpty ? formatGregorianDayMm(sabbathDates.first.date) : bestShort}) သို့မဟုတ် မိမိမွေးနံနေ့ နံနက်ပိုင်းတွင် ${_formatFlowerOffering(reading.prescription)} နှင့် ${reading.prescription.almsTitleMm} တို့ကို ဘုရားရှင်အား ရည်မှန်းကပ်လှူပြီး လိုရာဆုတောင်းပါ။',
     );
   }
 
@@ -1129,6 +1129,15 @@ class BaydinForecastEngine {
     return variants[(seed + 3) % variants.length];
   }
 
+  String _formatFlowerOffering(YadayaPrescription prescription) {
+    final title = prescription.flowerTitleMm.trim();
+    final count = prescription.flowerCountLabelMm.trim();
+    if (count.isEmpty || title.contains(count)) {
+      return title;
+    }
+    return '$title ($count)';
+  }
+
   String _buildWeeklyYadaya({
     required BaydinReading reading,
     required DailyTransitOutlook bestDay,
@@ -1136,7 +1145,7 @@ class BaydinForecastEngine {
   }) {
     final planet = reading.yadayaTargetPlanet;
     final offerings = [
-      '${bestDay.weekdayLabelMm} (${formatGregorianDayMm(bestDay.date)}) နံနက်ပိုင်းတွင် ဘုရားရှင်အား ${reading.prescription.flowerTitleMm} (${reading.prescription.flowerCountLabelMm}) နှင့် သောက်ရေချမ်း ကပ်လှူပြီး လိုရာဆုတောင်းပါ။',
+      '${bestDay.weekdayLabelMm} (${formatGregorianDayMm(bestDay.date)}) နံနက်ပိုင်းတွင် ဘုရားရှင်အား ${_formatFlowerOffering(reading.prescription)} နှင့် သောက်ရေချမ်း ကပ်လှူပြီး လိုရာဆုတောင်းပါ။',
       'ယခုအပတ် ${planet.labelMm}နေ့တွင် ဘုရားရှင်အား ${reading.prescription.almsTitleMm} ကပ်လှူပြီး မေတ္တာသုတ် (${planet.planetYears > 10 ? 9 : planet.planetYears}) ခေါက် ရွတ်ဖတ်ပူဇော်ပါ။',
     ];
     return offerings[seed % offerings.length];
