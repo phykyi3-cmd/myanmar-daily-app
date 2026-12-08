@@ -53,18 +53,35 @@ void main() {
       expect(result.totalMmk, 3425000);
     });
 
-    test('calculates flat installment monthly payment and total payable', () {
-      final result = MyanmarCalculators.calculateInstallment(
+    test('calculates flat AND reducing-balance long-term installments with down payment total and yearly breakdown', () {
+      final flat = MyanmarCalculators.calculateInstallment(
         principal: 1000000,
         downPayment: 200000,
         monthlyFlatInterestPercent: 2,
         months: 5,
       );
 
-      expect(result.financedAmount, 800000);
-      expect(result.totalInterest, 80000);
-      expect(result.totalPayable, 880000);
-      expect(result.monthlyPayment, 176000);
+      expect(flat.downPayment, 200000);
+      expect(flat.financedAmount, 800000);
+      expect(flat.totalInterest, 80000);
+      expect(flat.totalPayable, 880000);
+      expect(flat.totalWithDownPayment, 1080000);
+      expect(flat.monthlyPayment, 176000);
+
+      // Long-term 36-month bank EMI (reducing balance) produces lower interest than flat rate
+      final emi = MyanmarCalculators.calculateInstallment(
+        principal: 25000000,
+        downPayment: 5000000,
+        monthlyFlatInterestPercent: 1.0,
+        months: 36,
+        reducingBalance: true,
+      );
+      expect(emi.isReducingBalance, isTrue);
+      expect(emi.financedAmount, 20000000);
+      expect(emi.yearlyBreakdown.length, 3);
+      expect(emi.yearlyBreakdown.last.remainingBalanceMmk, 0);
+      expect(emi.totalWithDownPayment, emi.downPayment + emi.totalPayable);
+      expect(emi.totalInterest, lessThan(20000000 * 0.01 * 36));
     });
 
     test('converts currency both ways safely', () {
@@ -229,7 +246,23 @@ void main() {
       expect(snap.usdCashMarketMmk, 4650);
     });
 
-    testWidgets('FinanceCalcScreen updates FX conversion live on typing & tier switching', (tester) async {
+    test('persists last live FX snapshot in local cache for No-VPN offline fallback', () async {
+      final onlineService = MarketPriceService(httpClient: buildLiveFxClient());
+      final live = await onlineService.syncLiveMarketPrices();
+      expect(live.isOnlineLive, isTrue);
+      expect(live.usdMarketMmk, 4650);
+
+      // Subsequent completely offline launch still uses last cached real rate (4650), not stale default (4810)
+      final offlineService = MarketPriceService(
+        httpClient: MockClient((_) async => http.Response('offline', 503)),
+      );
+      final cached = await offlineService.syncLiveMarketPrices();
+      expect(cached.isOnlineLive, isFalse);
+      expect(cached.usdMarketMmk, 4650);
+      expect(cached.sourceNote, contains('နောက်ဆုံးသိမ်းနှုန်း'));
+    });
+
+    testWidgets('FinanceCalcScreen separates Gold, Long-Term Interest, and Live FX into 3 clean features', (tester) async {
       final service = MarketPriceService(httpClient: buildLiveFxClient());
       final vm = FinanceCalcViewModel(
         financeRepository: FinanceRepository(dbService: _InMemoryFinanceDb()),
@@ -243,52 +276,87 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // Verify all 3 separated calculator feature tabs are visible at top
+      expect(find.text('ရွှေတွက်စက်'), findsOneWidget);
+      expect(find.text('ရေရှည်အတိုး'), findsOneWidget);
+      expect(find.text('ငွေလဲနှုန်း'), findsOneWidget);
+
+      // 1. Default Feature: Gold Calculator (shows open-market gold, YGEA tier, and making fee breakdown)
+      expect(find.textContaining('ပြင်ပရွှေပေါက်ဈေး (10,300,000 ကျပ်)'), findsOneWidget);
+      final ygeaChip = find.textContaining('YGEA ရည်ညွှန်း (7,050,000 ကျပ်)');
+      expect(ygeaChip, findsOneWidget);
+      await tester.tap(ygeaChip);
+      await tester.pumpAndSettle();
+      expect(vm.marketSnapshot.myanmarGold16PaeMmk, 7050000);
+
       await tester.scrollUntilVisible(
-        find.textContaining('နိုင်ငံခြားငွေလဲနှုန်း တွက်စက်'),
-        300,
+        find.text('လက်ခ'),
+        250,
         scrollable: find.byType(Scrollable).first,
       );
+      expect(find.text('လက်ခ'), findsOneWidget);
+
+      // 2. Switch to Long-Term Interest Feature ('ရေရှည်အတိုး')
+      await tester.tap(find.text('ရေရှည်အတိုး'));
+      await tester.pumpAndSettle();
+      expect(find.text('ရေရှည်အတိုးနှင့် အရစ်ကျ တွက်ချက်မှု'), findsOneWidget);
+      expect(find.text('လျော့နည်းအတိုး (ဘဏ် EMI)'), findsOneWidget);
+
+      // Tap 3-year car/business loan preset -> computes EMI + 3-year schedule + accurate down-payment total
+      final carPreset = find.text('🚗 ကား/လုပ်ငန်း (၃ နှစ်)');
+      await tester.ensureVisible(carPreset);
+      await tester.pumpAndSettle();
+      await tester.tap(carPreset);
+      await tester.pumpAndSettle();
+      expect(vm.installmentReducingBalance, isTrue);
+      expect(vm.installmentResult!.yearlyBreakdown.length, 3);
+      await tester.scrollUntilVisible(
+        find.text('စရန်အပါ စုစုပေါင်းကုန်ကျငွေ'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('စရန်အပါ စုစုပေါင်းကုန်ကျငွေ'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('နှစ်အလိုက် ပေးသွင်းမှု အကျဉ်းချုပ်'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('နှစ်အလိုက် ပေးသွင်းမှု အကျဉ်းချုပ်'), findsOneWidget);
+
+      // 3. Switch to Foreign Exchange Feature ('ငွေလဲနှုန်း')
+      await tester.tap(find.text('ငွေလဲနှုန်း'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('နိုင်ငံခြားငွေလဲနှုန်း တွက်စက်'), findsOneWidget);
+
       await tester.scrollUntilVisible(
         find.textContaining('ကျသင့်ငွေ:'),
         250,
         scrollable: find.byType(Scrollable).first,
       );
-
       // Default 100 USD at live cash market 4,650 MMK = 465,000 ကျပ်
       expect(find.textContaining('465,000 ကျပ်'), findsOneWidget);
 
       // Switch to live USDT P2P (5,098 MMK) -> immediately updates to 509,800 ကျပ်
       await tester.scrollUntilVisible(
         find.textContaining('USDT P2P (5,098 ကျပ်)'),
-        -200,
+        -250,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.tap(find.textContaining('USDT P2P (5,098 ကျပ်)'));
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.textContaining('509,800 ကျပ်'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.textContaining('509,800 ကျပ်'), findsOneWidget);
 
-      // Live typing with Burmese digits ("၁၀" = 10 USD) recalculates immediately without tapping button!
+      // Live typing with Burmese digits ("၁၀" = 10 USD) recalculates immediately!
       final amountField = find.widgetWithText(TextField, 'ပမာဏ (USD)');
       await tester.ensureVisible(amountField);
       await tester.enterText(amountField, '၁၀');
       await tester.pumpAndSettle();
       expect(find.textContaining('50,980 ကျပ်'), findsOneWidget);
-
-      // Verify Gold Calculator live open-market price & YGEA tier switching
-      final ygeaChip = find.textContaining('YGEA ရည်ညွှန်း (7,050,000 ကျပ်)');
-      await tester.scrollUntilVisible(
-        ygeaChip,
-        -350,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.ensureVisible(ygeaChip);
-      await tester.pumpAndSettle();
-      expect(find.textContaining('ပြင်ပရွှေပေါက်ဈေး (10,300,000 ကျပ်)'), findsOneWidget);
-      expect(ygeaChip, findsOneWidget);
-
-      await tester.tap(ygeaChip);
-      await tester.pumpAndSettle();
-      expect(vm.marketSnapshot.myanmarGold16PaeMmk, 7050000);
     });
   });
 }

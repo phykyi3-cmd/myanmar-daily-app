@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 /// Result of a Myanmar Kyat-Pae-Yway gold price calculation.
 class GoldCalculationResult {
   const GoldCalculationResult({
@@ -17,19 +19,49 @@ class GoldCalculationResult {
   final int totalMmk;
 }
 
-/// Result of a flat-rate installment loan calculation.
+/// Annual summary row for long-term installment & loan schedules.
+class InstallmentYearSummary {
+  const InstallmentYearSummary({
+    required this.yearIndex,
+    required this.monthsCount,
+    required this.principalPaidMmk,
+    required this.interestPaidMmk,
+    required this.remainingBalanceMmk,
+  });
+
+  final int yearIndex;
+  final int monthsCount;
+  final int principalPaidMmk;
+  final int interestPaidMmk;
+  final int remainingBalanceMmk;
+}
+
+/// Result of a flat-rate or reducing-balance (bank EMI) installment loan calculation.
 class InstallmentResult {
   const InstallmentResult({
     required this.financedAmount,
     required this.monthlyPayment,
     required this.totalInterest,
     required this.totalPayable,
-  });
+    this.downPayment = 0,
+    int? totalWithDownPayment,
+    this.months = 1,
+    this.isReducingBalance = false,
+    this.yearlyBreakdown = const [],
+  }) : totalWithDownPayment =
+            totalWithDownPayment ?? (downPayment + totalPayable);
 
+  final int downPayment;
   final int financedAmount;
   final int monthlyPayment;
   final int totalInterest;
+  /// Total installment payments (financed principal + total interest), excluding down payment.
   final int totalPayable;
+  /// Grand total cash outlay including down payment (`downPayment + totalPayable`).
+  final int totalWithDownPayment;
+  final int months;
+  final bool isReducingBalance;
+  final List<InstallmentYearSummary> yearlyBreakdown;
 }
 
 /// Pure offline domain calculators for everyday Myanmar financial math.
@@ -85,31 +117,116 @@ class MyanmarCalculators {
     );
   }
 
-  /// Calculates flat monthly interest installments commonly used in retail financing.
+  /// Calculates flat monthly interest (retail) OR reducing-balance EMI (bank/long-term)
+  /// installments, including down payment totals and annual amortization summaries.
   static InstallmentResult calculateInstallment({
     required double principal,
     required double downPayment,
     required double monthlyFlatInterestPercent,
     required int months,
+    bool reducingBalance = false,
   }) {
     final safePrincipal = principal < 0 ? 0.0 : principal;
     final safeDown = downPayment < 0
         ? 0.0
         : (downPayment > safePrincipal ? safePrincipal : downPayment);
     final financed = safePrincipal - safeDown;
-    final safeMonths = months <= 0 ? 1 : months;
+    final safeMonths = months <= 0 ? 1 : months.clamp(1, 360);
     final safeRate =
         monthlyFlatInterestPercent < 0 ? 0.0 : monthlyFlatInterestPercent;
+    final monthlyRate = safeRate / 100.0;
 
-    final totalInterest = financed * (safeRate / 100.0) * safeMonths;
-    final totalPayable = financed + totalInterest;
-    final monthly = totalPayable / safeMonths;
+    final double monthly;
+    final double totalInterest;
+    final double totalPayable;
+    final yearlyRows = <InstallmentYearSummary>[];
 
+    if (reducingBalance && monthlyRate > 0 && financed > 0) {
+      final factor = math.pow(1.0 + monthlyRate, safeMonths).toDouble();
+      monthly = financed * (monthlyRate * factor) / (factor - 1.0);
+      totalPayable = monthly * safeMonths;
+      totalInterest = totalPayable - financed;
+
+      var remaining = financed;
+      var yearIndex = 1;
+      var monthsInYear = 0;
+      var yearPrincipal = 0.0;
+      var yearInterest = 0.0;
+
+      for (var m = 1; m <= safeMonths; m++) {
+        final interestThisMonth = remaining * monthlyRate;
+        final principalThisMonth =
+            math.min(remaining, math.max(0.0, monthly - interestThisMonth));
+        remaining = math.max(0.0, remaining - principalThisMonth);
+        yearPrincipal += principalThisMonth;
+        yearInterest += interestThisMonth;
+        monthsInYear++;
+
+        if (monthsInYear == 12 || m == safeMonths) {
+          yearlyRows.add(
+            InstallmentYearSummary(
+              yearIndex: yearIndex,
+              monthsCount: monthsInYear,
+              principalPaidMmk: yearPrincipal.round(),
+              interestPaidMmk: yearInterest.round(),
+              remainingBalanceMmk: remaining.round(),
+            ),
+          );
+          yearIndex++;
+          monthsInYear = 0;
+          yearPrincipal = 0.0;
+          yearInterest = 0.0;
+        }
+      }
+    } else {
+      totalInterest = financed * monthlyRate * safeMonths;
+      totalPayable = financed + totalInterest;
+      monthly = totalPayable / safeMonths;
+
+      final monthlyPrincipal = financed / safeMonths;
+      final monthlyInterest = financed * monthlyRate;
+      var remaining = financed;
+      var yearIndex = 1;
+      var monthsInYear = 0;
+      var yearPrincipal = 0.0;
+      var yearInterest = 0.0;
+
+      for (var m = 1; m <= safeMonths; m++) {
+        remaining = math.max(0.0, remaining - monthlyPrincipal);
+        yearPrincipal += monthlyPrincipal;
+        yearInterest += monthlyInterest;
+        monthsInYear++;
+
+        if (monthsInYear == 12 || m == safeMonths) {
+          yearlyRows.add(
+            InstallmentYearSummary(
+              yearIndex: yearIndex,
+              monthsCount: monthsInYear,
+              principalPaidMmk: yearPrincipal.round(),
+              interestPaidMmk: yearInterest.round(),
+              remainingBalanceMmk: m == safeMonths ? 0 : remaining.round(),
+            ),
+          );
+          yearIndex++;
+          monthsInYear = 0;
+          yearPrincipal = 0.0;
+          yearInterest = 0.0;
+        }
+      }
+    }
+
+    final downInt = safeDown.round();
+    final payableInt = totalPayable.round();
     return InstallmentResult(
+      downPayment: downInt,
       financedAmount: financed.round(),
       monthlyPayment: monthly.round(),
       totalInterest: totalInterest.round(),
-      totalPayable: totalPayable.round(),
+      totalPayable: payableInt,
+      totalWithDownPayment: downInt + payableInt,
+      months: safeMonths,
+      isReducingBalance: reducingBalance,
+      yearlyBreakdown: yearlyRows,
     );
   }
 

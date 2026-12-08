@@ -38,3 +38,7 @@ jobs:
           git add live_fx.json
           git commit -m "chore(fx): live Myanmar market FX update"
           git push -f origin fx-data
+
+      - name: Purge jsDelivr CDN cache for No-VPN Myanmar mirror
+        run: |
+          curl -fsSL "https://purge.jsdelivr.net/gh/phykyi3-cmd/myanmar-daily-app@fx-data/live_fx.json" || true

@@ -328,9 +328,9 @@ class RegionalMarketCatalog {
       case SupportedMarketCountry.sg:
         return fx['SGD'] ?? 3400.0;
       case SupportedMarketCountry.kr:
-        return (fx['KRW (1000)'] ?? 3330.0) / 1000.0;
+        return fx['KRW'] ?? ((fx['KRW (1000)'] ?? 3330.0) / 1000.0);
       case SupportedMarketCountry.jp:
-        return (fx['JPY (100)'] ?? 2900.0) / 100.0;
+        return fx['JPY'] ?? ((fx['JPY (100)'] ?? 2900.0) / 100.0);
     }
   }
 

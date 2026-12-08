@@ -14,6 +14,10 @@ enum FinanceSection { ledger, loansRentals, calculators }
 /// Dedicated sub-views inside the 'အလှူ/စုမဲ' tab so Donations and Myanmar Su Mae stay separate.
 enum CommunitySubTab { donations, suMae, generalLedger }
 
+/// Dedicated feature tabs inside the 'တွက်စက်' section:
+/// Gold Calculator, Long-Term Interest/Installment Calculator, and Foreign Exchange Calculator.
+enum CalculatorSubTab { gold, installment, currency }
+
 /// ViewModel managing community ledgers, loans/rentals, and Online-Synced Myanmar calculators.
 class FinanceCalcViewModel extends ChangeNotifier {
   FinanceCalcViewModel({
@@ -31,15 +35,21 @@ class FinanceCalcViewModel extends ChangeNotifier {
   CommunitySubTab _activeCommunityTab = CommunitySubTab.donations;
   CommunitySubTab get activeCommunityTab => _activeCommunityTab;
 
+  CalculatorSubTab _activeCalculatorTab = CalculatorSubTab.gold;
+  CalculatorSubTab get activeCalculatorTab => _activeCalculatorTab;
+
   bool _isLoading = false;
   bool get isLoading => _isLoading;
 
   bool _isSyncingOnline = false;
   bool get isSyncingOnline => _isSyncingOnline;
 
+  DateTime? _lastNetworkSyncAt;
+  bool _hasCompletedInitialSync = false;
+
   MarketPriceSnapshot _marketSnapshot = MarketPriceSnapshot(
-    usdMarketMmk: 4650,
-    thbMarketMmk: 137,
+    usdMarketMmk: 4810,
+    thbMarketMmk: 142,
     commodities: MarketPriceSnapshot.defaultCommodities(),
     lastSyncedAt: DateTime.now(),
     isOnlineLive: false,
@@ -61,6 +71,15 @@ class FinanceCalcViewModel extends ChangeNotifier {
   double _lastGoldYway = 0;
   double _lastGoldWastagePae = 1;
   double _lastGoldMakingFeeMmk = 35000;
+
+  bool _userEditedInstallment = false;
+  double _lastInstallmentPrincipal = 1350000;
+  double _lastInstallmentDownPayment = 337500;
+  double _lastInstallmentRate = 2.0;
+  int _lastInstallmentMonths = 12;
+  bool _installmentReducingBalance = false;
+  bool get installmentReducingBalance => _installmentReducingBalance;
+  bool get hasUserEditedInstallment => _userEditedInstallment;
 
   List<LedgerEntry> _ledgerEntries = const [];
   List<LedgerEntry> get ledgerEntries => _ledgerEntries;
@@ -132,6 +151,25 @@ class FinanceCalcViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setActiveCalculatorTab(CalculatorSubTab tab) {
+    if (_activeCalculatorTab == tab) return;
+    _activeCalculatorTab = tab;
+    notifyListeners();
+  }
+
+  void setInstallmentReducingBalance(bool reducingBalance) {
+    if (_installmentReducingBalance == reducingBalance) return;
+    _installmentReducingBalance = reducingBalance;
+    _installmentResult = MyanmarCalculators.calculateInstallment(
+      principal: _lastInstallmentPrincipal,
+      downPayment: _lastInstallmentDownPayment,
+      monthlyFlatInterestPercent: _lastInstallmentRate,
+      months: _lastInstallmentMonths,
+      reducingBalance: _installmentReducingBalance,
+    );
+    notifyListeners();
+  }
+
   void setGoldQuality({required bool use15Pae}) {
     _use15PaeGold = use15Pae;
     notifyListeners();
@@ -142,7 +180,7 @@ class FinanceCalcViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> loadAll() async {
+  Future<void> loadAll({bool forceNetworkSync = true}) async {
     _isLoading = true;
     notifyListeners();
     try {
@@ -150,7 +188,16 @@ class FinanceCalcViewModel extends ChangeNotifier {
       _loansRentals = await _financeRepository.getLoansRentals();
       _donationCampaigns = await _financeRepository.getDonationCampaigns();
       _suMaeGroups = await _financeRepository.getSuMaeGroups();
-      _marketSnapshot = await _marketPriceService.syncLiveMarketPrices();
+
+      final isFresh = _hasCompletedInitialSync &&
+          _lastNetworkSyncAt != null &&
+          DateTime.now().difference(_lastNetworkSyncAt!).inMinutes < 10;
+
+      if (forceNetworkSync || !isFresh) {
+        _marketSnapshot = await _marketPriceService.syncLiveMarketPrices();
+        _hasCompletedInitialSync = true;
+        _lastNetworkSyncAt = DateTime.now();
+      }
       _recomputeDefaultsFromSnapshot();
     } finally {
       _isLoading = false;
@@ -486,6 +533,8 @@ class FinanceCalcViewModel extends ChangeNotifier {
     notifyListeners();
     try {
       _marketSnapshot = await _marketPriceService.syncLiveMarketPrices();
+      _hasCompletedInitialSync = true;
+      _lastNetworkSyncAt = DateTime.now();
       _recomputeDefaultsFromSnapshot();
     } finally {
       _isSyncingOnline = false;
@@ -575,13 +624,18 @@ class FinanceCalcViewModel extends ChangeNotifier {
       wastagePae: _lastGoldWastagePae,
       makingFeeMmk: _lastGoldMakingFeeMmk,
     );
-    final phonePrice =
-        ((280 * _marketSnapshot.usdMarketMmk) / 10000).round() * 10000;
+    if (!_userEditedInstallment) {
+      final phonePrice =
+          ((280 * _marketSnapshot.usdMarketMmk) / 10000).round() * 10000;
+      _lastInstallmentPrincipal = phonePrice.toDouble();
+      _lastInstallmentDownPayment = (phonePrice * 0.25).roundToDouble();
+    }
     _installmentResult = MyanmarCalculators.calculateInstallment(
-      principal: phonePrice.toDouble(),
-      downPayment: (phonePrice * 0.25).roundToDouble(),
-      monthlyFlatInterestPercent: 2.0,
-      months: 6,
+      principal: _lastInstallmentPrincipal,
+      downPayment: _lastInstallmentDownPayment,
+      monthlyFlatInterestPercent: _lastInstallmentRate,
+      months: _lastInstallmentMonths,
+      reducingBalance: _installmentReducingBalance,
     );
     _currencyConverted = MyanmarCalculators.convertCurrency(
       amount: _lastFxAmount,
@@ -592,27 +646,27 @@ class FinanceCalcViewModel extends ChangeNotifier {
 
   Future<void> addLedgerEntry(LedgerEntry entry) async {
     await _financeRepository.addLedgerEntry(entry);
-    await loadAll();
+    await loadAll(forceNetworkSync: false);
   }
 
   Future<void> deleteLedgerEntry(int id) async {
     await _financeRepository.deleteLedgerEntry(id);
-    await loadAll();
+    await loadAll(forceNetworkSync: false);
   }
 
   Future<void> addLoanRental(LoanRentalItem item) async {
     await _financeRepository.addLoanRental(item);
-    await loadAll();
+    await loadAll(forceNetworkSync: false);
   }
 
   Future<void> toggleLoanSettled(LoanRentalItem item) async {
     await _financeRepository.toggleLoanSettled(item);
-    await loadAll();
+    await loadAll(forceNetworkSync: false);
   }
 
   Future<void> deleteLoanRental(int id) async {
     await _financeRepository.deleteLoanRental(id);
-    await loadAll();
+    await loadAll(forceNetworkSync: false);
   }
 
   void computeGold({
@@ -646,12 +700,22 @@ class FinanceCalcViewModel extends ChangeNotifier {
     required double downPayment,
     required double monthlyFlatInterestPercent,
     required int months,
+    bool? reducingBalance,
   }) {
+    _userEditedInstallment = true;
+    _lastInstallmentPrincipal = principal;
+    _lastInstallmentDownPayment = downPayment;
+    _lastInstallmentRate = monthlyFlatInterestPercent;
+    _lastInstallmentMonths = months;
+    if (reducingBalance != null) {
+      _installmentReducingBalance = reducingBalance;
+    }
     _installmentResult = MyanmarCalculators.calculateInstallment(
       principal: principal,
       downPayment: downPayment,
       monthlyFlatInterestPercent: monthlyFlatInterestPercent,
       months: months,
+      reducingBalance: _installmentReducingBalance,
     );
     notifyListeners();
   }

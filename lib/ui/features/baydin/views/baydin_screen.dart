@@ -29,7 +29,9 @@ class _BaydinScreenState extends State<BaydinScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      widget.viewModel.loadAll();
+      if (!widget.viewModel.isLoaded) {
+        widget.viewModel.loadAll();
+      }
     });
   }
 

@@ -18,12 +18,15 @@ class BaydinViewModel extends ChangeNotifier {
   BaydinViewModel({
     MyanmarBaydinEngine? engine,
     BaydinForecastEngine? forecastEngine,
+    DateTime Function()? clock,
   })  : _engine = engine ?? MyanmarBaydinEngine(),
         _forecastEngine =
-            forecastEngine ?? BaydinForecastEngine(baseEngine: engine);
+            forecastEngine ?? BaydinForecastEngine(baseEngine: engine),
+        _clock = clock ?? DateTime.now;
 
   final MyanmarBaydinEngine _engine;
   final BaydinForecastEngine _forecastEngine;
+  final DateTime Function() _clock;
 
   static const _prefNameKey = 'baydin_saved_name_v1';
   static const _prefBirthKey = 'baydin_saved_birth_iso_v1';
@@ -58,7 +61,7 @@ class BaydinViewModel extends ChangeNotifier {
   bool _hasSavedProfile = false;
   bool get hasSavedProfile => _hasSavedProfile;
 
-  DateTime _referenceNow = DateTime.now();
+  late DateTime _referenceNow = _clock();
 
   BaydinReading? _currentReading;
   BaydinReading? get currentReading => _currentReading;
@@ -91,7 +94,7 @@ class BaydinViewModel extends ChangeNotifier {
         personB: _compatPersonB,
       );
 
-  DateTime _selectedCalendarDate = DateTime.now();
+  late DateTime _selectedCalendarDate = _clock();
   DateTime get selectedCalendarDate => _selectedCalendarDate;
 
   CalendarDaySummary? _todaySummary;
@@ -104,6 +107,7 @@ class BaydinViewModel extends ChangeNotifier {
   List<CalendarDaySummary> get upcomingDays => _upcomingDays;
 
   bool _loaded = false;
+  bool get isLoaded => _loaded;
 
   MyanmarWeekday get userBirthWeekday => _engine.weekdayFromDate(
         _birthDate,
@@ -146,7 +150,7 @@ class BaydinViewModel extends ChangeNotifier {
   }
 
   Future<void> loadAll({DateTime? now}) async {
-    final referenceNow = now ?? DateTime.now();
+    final referenceNow = now ?? _clock();
     _referenceNow = referenceNow;
     _todaySummary = _engine.inspectDate(referenceNow);
     _selectedCalendarDate =

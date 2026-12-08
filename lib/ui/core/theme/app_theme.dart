@@ -47,6 +47,8 @@ class AppTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
+      fontFamily: 'Roboto',
+      fontFamilyFallback: const ['NotoSansMyanmar'],
       colorScheme: scheme,
       scaffoldBackgroundColor: obsidian1000,
       dividerColor: cardBorder,

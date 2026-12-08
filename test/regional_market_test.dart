@@ -113,9 +113,24 @@ void main() {
     expect(SupportedMarketCountry.fromIsoCode('US'), isNull);
     expect(SupportedMarketCountry.fromIsoCode('AU'), isNull);
 
-    // Primary endpoint detects Thailand
+    // First-party Cloudflare trace detects Myanmar cleanly without third-party APIs
+    final mmTraceService = IpGeolocationService(
+      httpClient: MockClient((req) async {
+        expect(req.url.host, 'smartmyanmarfonts.com');
+        expect(req.url.path, '/cdn-cgi/trace');
+        return http.Response('fl=998f54\nh=smartmyanmarfonts.com\nip=103.42.216.10\nloc=MM\n', 200);
+      }),
+    );
+    final mmTraceRes = await mmTraceService.detectCountry();
+    expect(mmTraceRes.effectiveCountry, SupportedMarketCountry.mm);
+    expect(mmTraceRes.isFromLiveIp, isTrue);
+
+    // Fallback endpoint detects Thailand when Cloudflare trace is unavailable
     final thService = IpGeolocationService(
       httpClient: MockClient((req) async {
+        if (req.url.host == 'smartmyanmarfonts.com') {
+          return http.Response('unavailable', 503);
+        }
         expect(req.url.host, 'api.country.is');
         return http.Response(jsonEncode({'ip': '203.0.113.5', 'country': 'TH'}), 200);
       }),
@@ -124,10 +139,11 @@ void main() {
     expect(thRes.effectiveCountry, SupportedMarketCountry.th);
     expect(thRes.isSupportedIpCountry, isTrue);
 
-    // Primary fails -> fallback geojs.io detects Singapore
+    // Primary & country.is fail -> fallback geojs.io detects Singapore
     final sgService = IpGeolocationService(
       httpClient: MockClient((req) async {
-        if (req.url.host == 'api.country.is') {
+        if (req.url.host == 'smartmyanmarfonts.com' ||
+            req.url.host == 'api.country.is') {
           return http.Response('error', 503);
         }
         return http.Response(
@@ -142,7 +158,10 @@ void main() {
 
     // Unsupported IP country (e.g. US) safely falls back to MM without adding US
     final usService = IpGeolocationService(
-      httpClient: MockClient((_) async {
+      httpClient: MockClient((req) async {
+        if (req.url.host == 'smartmyanmarfonts.com') {
+          return http.Response('ip=8.8.8.8\nloc=US\n', 200);
+        }
         return http.Response(jsonEncode({'ip': '8.8.8.8', 'country': 'US'}), 200);
       }),
     );
@@ -276,6 +295,31 @@ void main() {
     expect(SupportedMarketCountry.jp.formatAmount(jpTotal), contains('¥'));
     expect(normalizeAsciiDigits(' ၁၇.၅၀, '), '17.50');
     expect(normalizeAsciiDigits('၇,၉၀၀'), '7900');
+
+    // Regression: KRW & JPY live 1-unit FX keys must be read accurately (not hardcoded fallback!)
+    final customFxSnap = MarketPriceSnapshot(
+      usdMarketMmk: 5000,
+      thbMarketMmk: 150,
+      foreignRatesMmk: const {'KRW': 3.85, 'JPY': 32.5, 'THB': 150.0},
+      commodities: MarketPriceSnapshot.defaultCommodities(),
+      lastSyncedAt: DateTime(2026, 12, 8),
+      isOnlineLive: true,
+      sourceNote: 'Live FX',
+    );
+    expect(
+      RegionalMarketCatalog.mmkPerCurrencyUnit(
+        SupportedMarketCountry.kr,
+        customFxSnap,
+      ),
+      closeTo(3.85, 0.001),
+    );
+    expect(
+      RegionalMarketCatalog.mmkPerCurrencyUnit(
+        SupportedMarketCountry.jp,
+        customFxSnap,
+      ),
+      closeTo(32.5, 0.001),
+    );
   });
 
   testWidgets('DailyMarketScreen auto-detects IP country and switches currencies cleanly', (tester) async {

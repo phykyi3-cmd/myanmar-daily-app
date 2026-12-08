@@ -251,21 +251,36 @@ class DailyMarketViewModel extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
     try {
+      // 1. Load 100% local data immediately so UI renders instantaneously without waiting on network.
       _items = await _repository.getShoppingItems();
       _purchaseRecords = await _repository.getPurchaseRecords();
       _recipes = await _repository.getRecipes();
       _countryMode = await _repository.loadMarketCountryMode();
-      _marketSnapshot = await _repository.syncLiveMarketPrices();
 
       final manualCountry = SupportedMarketCountry.fromIsoCode(_countryMode);
       if (manualCountry != null) {
         _activeCountry = manualCountry;
-      } else {
-        _ipLocation = await _repository.detectIpLocation();
-        _activeCountry = _ipLocation!.effectiveCountry;
       }
       _regionalOverrides =
           await _repository.loadRegionalOverrides(_activeCountry);
+
+      _isLoading = false;
+      notifyListeners();
+
+      // 2. Sync live market prices & country detection in parallel (No-VPN safe with short timeouts).
+      if (manualCountry != null) {
+        _marketSnapshot = await _repository.syncLiveMarketPrices();
+      } else {
+        final netResults = await Future.wait<dynamic>([
+          _repository.syncLiveMarketPrices(),
+          _repository.detectIpLocation(),
+        ]);
+        _marketSnapshot = netResults[0] as MarketPriceSnapshot;
+        _ipLocation = netResults[1] as IpLocationResult;
+        _activeCountry = _ipLocation!.effectiveCountry;
+        _regionalOverrides =
+            await _repository.loadRegionalOverrides(_activeCountry);
+      }
     } finally {
       _isLoading = false;
       notifyListeners();

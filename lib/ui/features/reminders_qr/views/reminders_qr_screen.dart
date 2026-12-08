@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'package:myanmar_daily_app/domain/models/cloud_account_state.dart';
@@ -8,6 +9,8 @@ import 'package:myanmar_daily_app/domain/models/renewal_reminder.dart';
 import 'package:myanmar_daily_app/ui/core/theme/app_theme.dart';
 import 'package:myanmar_daily_app/ui/core/utils/formatters.dart';
 import 'package:myanmar_daily_app/ui/core/widgets/category_selector_chips.dart';
+import 'package:myanmar_daily_app/ui/features/daily_market/view_models/daily_market_view_model.dart';
+import 'package:myanmar_daily_app/ui/features/finance_calc/view_models/finance_calc_view_model.dart';
 import 'package:myanmar_daily_app/ui/features/home/view_models/home_view_model.dart';
 import '../view_models/reminders_qr_view_model.dart';
 
@@ -117,7 +120,7 @@ class _RemindersQrScreenState extends State<RemindersQrScreen> {
                     title: title,
                     category: category,
                     dueDate: dueDate,
-                    mileageKm: int.tryParse(mileageCtrl.text.trim()),
+                    mileageKm: int.tryParse(normalizeAsciiDigits(mileageCtrl.text)),
                     note: noteCtrl.text.trim(),
                   ),
                 );
@@ -643,6 +646,23 @@ class _BackupSyncSection extends StatelessWidget {
             onPressed: () async {
               try {
                 await homeViewModel.restoreBackupJson(jsonController.text);
+                if (context.mounted) {
+                  try {
+                    await context.read<DailyMarketViewModel>().loadAll();
+                  } catch (_) {}
+                  if (context.mounted) {
+                    try {
+                      await context
+                          .read<FinanceCalcViewModel>()
+                          .loadAll(forceNetworkSync: false);
+                    } catch (_) {}
+                  }
+                  if (context.mounted) {
+                    try {
+                      await context.read<RemindersQrViewModel>().loadAll();
+                    } catch (_) {}
+                  }
+                }
                 if (dialogContext.mounted) {
                   Navigator.of(dialogContext).pop();
                   ScaffoldMessenger.of(context).showSnackBar(

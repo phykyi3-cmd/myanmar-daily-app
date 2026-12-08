@@ -15,10 +15,15 @@ class MarketPriceService {
 
   final http.Client _httpClient;
 
-  /// CORS-enabled live JSON updated every 30 minutes from Bybit P2P, Bitget P2P,
-  /// Remitly, Open-ER-API, and Gold-API via `.github/workflows/update-live-fx.yml`.
+  /// Multi-CDN No-VPN friendly mirrors updated every 30 minutes via GitHub Actions
+  /// (`Bybit P2P`, `Bitget P2P`, `Remitly`, `Open-ER-API`, `Gold-API`) so users in
+  /// Myanmar never have to reach blocked crypto exchanges directly.
+  static const String jsDelivrMyanmarFxFeedUrl =
+      'https://cdn.jsdelivr.net/gh/phykyi3-cmd/myanmar-daily-app@fx-data/live_fx.json';
   static const String liveMyanmarFxFeedUrl =
       'https://raw.githubusercontent.com/phykyi3-cmd/myanmar-daily-app/fx-data/live_fx.json';
+  static const String firstPartyMyanmarFxFeedUrl =
+      'https://smartmyanmarfonts.com/myanmar-daily-app/live_fx.json';
   static const String _liveExchangeApiUrl =
       'https://open.er-api.com/v6/latest/USD';
   static const String _liveGoldApiUrl = 'https://api.gold-api.com/price/XAU';
@@ -34,22 +39,23 @@ class MarketPriceService {
   static const String _customGoldKey = 'user_gold_16pae_mmk';
   static const String _rateTierKey = 'market_rate_tier_v1';
   static const String _goldTierKey = 'gold_rate_tier_v1';
+  static const String _cachedFeedJsonKey = 'cached_live_fx_json_v1';
 
   static const double _kyattharPerTroyOzTraditional = 1.873026; // 31.1034768 / 16.606g
   static const double _kyattharPerTroyOzYgea = 1.90476; // 31.1034768 / 16.3293g
   static const double _yangonPhysicalBullionSpread = 1.015;
 
-  static const int _baselineMarketUsdMmk = 4650;
-  static const int _baselineP2pBuyMmk = 5125;
-  static const int _baselineP2pSellMmk = 5070;
-  static const int _baselineRemitMmk = 3875;
-  static const double _baselineThbPerUsd = 34.00;
-  static const double _baselineMyrPerUsd = 4.12;
+  static const int _baselineMarketUsdMmk = 4810;
+  static const int _baselineP2pBuyMmk = 5295;
+  static const int _baselineP2pSellMmk = 5250;
+  static const int _baselineRemitMmk = 3873;
+  static const double _baselineThbPerUsd = 33.86;
+  static const double _baselineMyrPerUsd = 4.16;
   static const double _baselineSgdPerUsd = 1.29;
-  static const double _baselineCnyPerUsd = 6.70;
-  static const double _baselineEurPerUsd = 0.91;
-  static const double _baselineJpyPerUsd = 159.0;
-  static const double _baselineKrwPerUsd = 1335.0;
+  static const double _baselineCnyPerUsd = 6.68;
+  static const double _baselineEurPerUsd = 0.92;
+  static const double _baselineJpyPerUsd = 160.4;
+  static const double _baselineKrwPerUsd = 1313.0;
 
   /// Fetches live Myanmar market USD/MMK, cross-currency FX, and spot gold online.
   Future<MarketPriceSnapshot> syncLiveMarketPrices({
@@ -77,31 +83,46 @@ class MarketPriceService {
             ? GoldRateTier.custom
             : GoldRateTier.fromName(prefs.getString(_goldTierKey)));
 
-    // 1. Fetch live Myanmar FX feed, global FX cross-rates, and World Spot Gold in parallel.
-    final results = await Future.wait<dynamic>([
-      _fetchMyanmarLiveFeed(),
-      _fetchGlobalCrossRates(),
-      _fetchWorldGoldUsd(),
-    ]);
+    // 1. Fetch aggregated No-VPN Myanmar FX/Gold feed across Cloudflare/Fastly/First-Party mirrors.
+    final onlineFeed = await _fetchMyanmarLiveFeed(prefs);
+    final cachedFeed =
+        onlineFeed == null ? _loadCachedMyanmarFeed(prefs) : null;
+    final feed = onlineFeed ?? cachedFeed;
 
-    final feed = results[0] as _MyanmarFxFeed?;
-    final liveGlobal = results[1] as Map<String, double>?;
-    final liveGoldUsd = results[2] as double?;
-
-    // 2. On native mobile/desktop (!kIsWeb), if feed is missing or >45 min stale,
-    //    query Bybit / Bitget P2P orderbooks directly for second-by-second live rates.
+    // 2. Only call external third-party FX / Gold / P2P endpoints as fallback if the
+    //    aggregated No-VPN feed is unavailable or missing global rates / gold spot.
+    //    This eliminates unnecessary third-party requests for Myanmar users without VPN.
+    Map<String, double>? liveGlobal;
+    double? liveGoldUsd;
     _LiveP2pQuote? directP2p;
-    final feedStale = feed == null ||
-        (feed.updatedAtUtc != null &&
-            DateTime.now().toUtc().difference(feed.updatedAtUtc!).inMinutes >
-                45);
-    if (!kIsWeb && feedStale) {
-      directP2p = await _fetchDirectNativeP2pQuote();
+
+    final needGlobalFallback =
+        onlineFeed == null || onlineFeed.globalRatesPerUsd.length < 6;
+    final needGoldFallback =
+        onlineFeed == null || onlineFeed.worldGoldUsdPerOz == null;
+    final feedTooOldForMobileP2p = onlineFeed == null ||
+        (onlineFeed.updatedAtUtc != null &&
+            DateTime.now().toUtc().difference(onlineFeed.updatedAtUtc!).inHours >=
+                6);
+    final needNativeP2pFallback = !kIsWeb && feedTooOldForMobileP2p;
+
+    if (needGlobalFallback || needGoldFallback || needNativeP2pFallback) {
+      final fallbackResults = await Future.wait<dynamic>([
+        needGlobalFallback ? _fetchGlobalCrossRates() : Future.value(null),
+        needGoldFallback ? _fetchWorldGoldUsd() : Future.value(null),
+        needNativeP2pFallback
+            ? _fetchDirectNativeP2pQuote()
+            : Future.value(null),
+      ]);
+      liveGlobal = fallbackResults[0] as Map<String, double>?;
+      liveGoldUsd = fallbackResults[1] as double?;
+      directP2p = fallbackResults[2] as _LiveP2pQuote?;
     }
 
-    final bool hasLiveMmkFeed = feed != null || directP2p != null;
+    final bool hasLiveMmkFeed = onlineFeed != null || directP2p != null;
     final bool hasAnyLiveOnline =
         hasLiveMmkFeed || liveGlobal != null || liveGoldUsd != null;
+    final bool usingSavedOfflineCache = !hasAnyLiveOnline && cachedFeed != null;
 
     final int p2pBuy = directP2p?.buyMmk ??
         feed?.usdP2pBuyMmk ??
@@ -151,7 +172,7 @@ class MarketPriceService {
 
     final effectiveThbMmk = (effectiveUsdMmk / thbPerUsd).round();
 
-    final worldGoldUsd = liveGoldUsd ?? feed?.worldGoldUsdPerOz ?? 3728.0;
+    final worldGoldUsd = liveGoldUsd ?? feed?.worldGoldUsdPerOz ?? 3783.0;
 
     // 1) Yangon Real Open-Market 16-Pae Akauk Shwe (16.606g/kyat-thar) priced off live
     //    open-market USD (P2P Mid) + ~1.5% Yangon physical bullion spread.
@@ -238,7 +259,9 @@ class MarketPriceService {
 
     final sourceNote = hasAnyLiveOnline
         ? '$tierTag • 1 USD ≈ $effectiveUsdMmk ကျပ် • 1 MYR ≈ ${foreignRatesMmk['MYR']?.round()} ကျပ် • XAU \$${worldGoldUsd.toStringAsFixed(0)}/oz'
-        : 'Offline ခန့်မှန်းပေါက်ဈေး (1 USD ≈ $effectiveUsdMmk ကျပ်)';
+        : usingSavedOfflineCache
+            ? 'Offline နောက်ဆုံးသိမ်းနှုန်း (1 USD ≈ $effectiveUsdMmk ကျပ်)'
+            : 'Offline ခန့်မှန်းပေါက်ဈေး (1 USD ≈ $effectiveUsdMmk ကျပ်)';
 
     return MarketPriceSnapshot(
       usdMarketMmk: effectiveUsdMmk,
@@ -363,16 +386,66 @@ class MarketPriceService {
     );
   }
 
-  Future<_MyanmarFxFeed?> _fetchMyanmarLiveFeed() async {
-    try {
-      final bucket = DateTime.now().millisecondsSinceEpoch ~/ (5 * 60 * 1000);
-      final uri = Uri.parse('$liveMyanmarFxFeedUrl?t=$bucket');
-      final resp = await _httpClient
-          .get(uri)
-          .timeout(const Duration(seconds: 7));
-      if (resp.statusCode != 200) return null;
+  Future<_MyanmarFxFeed?> _fetchMyanmarLiveFeed(SharedPreferences prefs) async {
+    final bucket = DateTime.now().millisecondsSinceEpoch ~/ (5 * 60 * 1000);
 
-      final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+    // 1. Query jsDelivr (Cloudflare + Fastly) and GitHub Raw in parallel so if any
+    //    Myanmar ISP throttles one CDN, the other responds immediately; choose newest.
+    final primaryResponses = await Future.wait<(_MyanmarFxFeed, String)?>(
+      [
+        _fetchFeedFromUrl('$jsDelivrMyanmarFxFeedUrl?t=$bucket'),
+        _fetchFeedFromUrl('$liveMyanmarFxFeedUrl?t=$bucket'),
+      ],
+    );
+
+    (_MyanmarFxFeed, String)? best;
+    for (final candidate in primaryResponses) {
+      if (candidate == null) continue;
+      if (best == null) {
+        best = candidate;
+      } else {
+        final candTime = candidate.$1.updatedAtUtc;
+        final bestTime = best.$1.updatedAtUtc;
+        if (candTime != null && (bestTime == null || candTime.isAfter(bestTime))) {
+          best = candidate;
+        }
+      }
+    }
+
+    // 2. Fallback to first-party same-origin snapshot on smartmyanmarfonts.com
+    //    (Cloudflare Singapore edge — guaranteed reachable whenever the app loads).
+    best ??= await _fetchFeedFromUrl('$firstPartyMyanmarFxFeedUrl?t=$bucket');
+
+    if (best != null) {
+      await prefs.setString(_cachedFeedJsonKey, best.$2);
+      return best.$1;
+    }
+    return null;
+  }
+
+  Future<(_MyanmarFxFeed, String)?> _fetchFeedFromUrl(String url) async {
+    try {
+      final resp = await _httpClient
+          .get(Uri.parse(url))
+          .timeout(const Duration(seconds: 4));
+      if (resp.statusCode != 200) return null;
+      final parsed = _parseFeedJson(resp.body);
+      if (parsed == null) return null;
+      return (parsed, resp.body);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  _MyanmarFxFeed? _loadCachedMyanmarFeed(SharedPreferences prefs) {
+    final raw = prefs.getString(_cachedFeedJsonKey);
+    if (raw == null || raw.isEmpty) return null;
+    return _parseFeedJson(raw);
+  }
+
+  _MyanmarFxFeed? _parseFeedJson(String rawBody) {
+    try {
+      final decoded = jsonDecode(rawBody) as Map<String, dynamic>;
       final cash = (decoded['usdCashMarketMmk'] as num?)?.round();
       final buy = (decoded['usdP2pBuyMmk'] as num?)?.round();
       final sell = (decoded['usdP2pSellMmk'] as num?)?.round();
@@ -399,7 +472,8 @@ class MarketPriceService {
         usdCashMarketMmk: cash,
         usdP2pBuyMmk: buy ?? _baselineP2pBuyMmk,
         usdP2pSellMmk: sell ?? _baselineP2pSellMmk,
-        usdP2pMidMmk: mid ?? ((buy ?? _baselineP2pBuyMmk) + (sell ?? _baselineP2pSellMmk)) ~/ 2,
+        usdP2pMidMmk: mid ??
+            ((buy ?? _baselineP2pBuyMmk) + (sell ?? _baselineP2pSellMmk)) ~/ 2,
         usdRemitMmk: remit ?? _baselineRemitMmk,
         worldGoldUsdPerOz: (decoded['worldGoldUsdPerOz'] as num?)?.toDouble(),
         goldOpenMarket16PaeMmk:
@@ -419,7 +493,7 @@ class MarketPriceService {
     try {
       final resp = await _httpClient
           .get(Uri.parse(_liveExchangeApiUrl))
-          .timeout(const Duration(seconds: 7));
+          .timeout(const Duration(seconds: 4));
       if (resp.statusCode != 200) return null;
       final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
       final rates = decoded['rates'];
@@ -447,7 +521,7 @@ class MarketPriceService {
     try {
       final resp = await _httpClient
           .get(Uri.parse(_liveGoldApiUrl))
-          .timeout(const Duration(seconds: 6));
+          .timeout(const Duration(seconds: 4));
       if (resp.statusCode == 200) {
         final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
         final price = (decoded['price'] as num?)?.toDouble();
@@ -460,7 +534,7 @@ class MarketPriceService {
       try {
         final resp = await _httpClient
             .get(Uri.parse(_bitgetPaxgUrl))
-            .timeout(const Duration(seconds: 6));
+            .timeout(const Duration(seconds: 4));
         if (resp.statusCode == 200) {
           final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
           final list = decoded['data'];
@@ -495,7 +569,7 @@ class MarketPriceService {
                 'page': '1',
               }),
             )
-            .timeout(const Duration(seconds: 6));
+            .timeout(const Duration(seconds: 4));
         if (resp.statusCode == 200) {
           final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
           final items =
@@ -534,7 +608,7 @@ class MarketPriceService {
                 'languageType': 0,
               }),
             )
-            .timeout(const Duration(seconds: 6));
+            .timeout(const Duration(seconds: 4));
         if (resp.statusCode == 200) {
           final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
           final items =

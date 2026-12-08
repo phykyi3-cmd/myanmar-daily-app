@@ -40,10 +40,11 @@ jobs:
           flutter analyze
           flutter test
 
-      - name: Build release installable PWA for GitHub Pages
+      - name: Build release installable PWA for GitHub Pages (No-VPN Self-Hosted CanvasKit + Local Fonts)
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
-          flutter build web --release --no-tree-shake-icons --base-href="/myanmar-daily-app/"
+          flutter build web --release --no-web-resources-cdn --no-tree-shake-icons --base-href="/myanmar-daily-app/"
+          curl -fsSL "https://raw.githubusercontent.com/phykyi3-cmd/myanmar-daily-app/fx-data/live_fx.json" -o build/web/live_fx.json || python3 scripts/fetch_live_fx.py build/web/live_fx.json || true
           sed -i 's|"main.dart.js"|"main.dart.js?v='"${SHORT_SHA}"'"|g' build/web/flutter_bootstrap.js
           sed -i 's|src="flutter_bootstrap.js"|src="flutter_bootstrap.js?v='"${SHORT_SHA}"'"|g' build/web/index.html
           cp build/web/index.html build/web/404.html

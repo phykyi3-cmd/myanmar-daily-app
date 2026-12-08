@@ -66,7 +66,8 @@
   <div id="loading-indicator">
     <div class="spinner"></div>
     <div class="title">မြန်မာနေ့စဉ်</div>
-    <div class="sub">App စတင်ဖွင့်နေပါသည်... ခေတ္တစောင့်ပါ</div>
+    <div id="loading-sub" class="sub">App စတင်ဖွင့်နေပါသည်... ခေတ္တစောင့်ပါ</div>
+    <button id="loading-retry" onclick="location.reload()" style="display:none;margin-top:14px;padding:8px 18px;border-radius:10px;border:1px solid #B5F12E;background:#232F10;color:#B5F12E;font-weight:700;font-size:13px;cursor:pointer;">ပြန်လည်ဖွင့်မည်</button>
   </div>
   <script>
     window.addEventListener('flutter-first-frame', function () {
@@ -77,6 +78,14 @@
       var el = document.getElementById('loading-indicator');
       if (el && document.querySelector('flt-glass-pane, flutter-view')) el.remove();
     }, 6000);
+    setTimeout(function () {
+      var sub = document.getElementById('loading-sub');
+      if (sub) sub.textContent = 'အင်တာနက် နှေးနေပါသဖြင့် ခေတ္တစောင့်ပေးပါ (VPN မလိုပါ)...';
+    }, 10000);
+    setTimeout(function () {
+      var btn = document.getElementById('loading-retry');
+      if (btn) btn.style.display = 'inline-block';
+    }, 20000);
   </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>

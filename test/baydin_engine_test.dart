@@ -316,7 +316,7 @@ void main() {
   });
 
   testWidgets('BaydinScreen supports Weekly/Monthly horoscopes, week/month stepping, auspicious hours, and Compatibility tab', (tester) async {
-    final vm = BaydinViewModel();
+    final vm = BaydinViewModel(clock: () => DateTime(2026, 11, 19));
     await vm.loadAll(now: DateTime(2026, 11, 19));
 
     await tester.pumpWidget(

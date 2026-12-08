@@ -18,9 +18,10 @@ class ScaffoldWithNavBar extends StatelessWidget {
 
   void _goBranch(BuildContext context, int index) {
     if (index == 1) {
-      context.read<BaydinViewModel>().loadAll();
+      final baydinVm = context.read<BaydinViewModel>();
+      if (!baydinVm.isLoaded) baydinVm.loadAll();
     } else if (index == 2) {
-      context.read<FinanceCalcViewModel>().loadAll();
+      context.read<FinanceCalcViewModel>().loadAll(forceNetworkSync: false);
     } else if (index == 3) {
       context.read<RemindersQrViewModel>().loadAll();
       context.read<HomeViewModel>().loadDashboard();
