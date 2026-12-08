@@ -500,7 +500,7 @@ void main() {
       expect(find.text('သတိပေး/QR'), findsNothing);
       expect(find.text('အိမ်တွင်းရေး'), findsWidgets);
       expect(find.text('ဗေဒင်/ယတြာ'), findsOneWidget);
-      expect(find.text('စာရင်း/တွက်စက်'), findsWidgets);
+      expect(find.text('တွက်စက်'), findsWidgets);
       expect(find.text('အခြား'), findsOneWidget);
       expect(find.textContaining('ဟင်းချက်အစီအစဉ်'), findsWidgets);
 

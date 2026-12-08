@@ -29,7 +29,7 @@ class FinanceCalcViewModel extends ChangeNotifier {
   final FinanceRepository _financeRepository;
   final MarketPriceService _marketPriceService;
 
-  FinanceSection _activeSection = FinanceSection.ledger;
+  FinanceSection _activeSection = FinanceSection.calculators;
   FinanceSection get activeSection => _activeSection;
 
   CommunitySubTab _activeCommunityTab = CommunitySubTab.donations;

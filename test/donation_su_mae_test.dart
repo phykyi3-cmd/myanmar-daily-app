@@ -217,7 +217,7 @@ void main() {
     expect(group.waitingMembers.length, 3);
   });
 
-  testWidgets('FinanceCalcScreen manages Kathina donations and Myanmar Su Mae tabs interactively', (tester) async {
+  testWidgets('FinanceCalcScreen shows ONLY the 3 standalone calculator features without ledger/loan tabs', (tester) async {
     final db = _InMemoryCommunityDb();
     final vm = FinanceCalcViewModel(
       financeRepository: FinanceRepository(dbService: db),
@@ -230,65 +230,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Starts on 'အလှူ/စုမဲ' -> 'အလှူစာရင်း' sub-tab
-    expect(find.textContaining('အလှူစာရင်း'), findsWidgets);
-    expect(find.textContaining('စုမဲ (0)'), findsOneWidget);
-
-    // Create a Kathina donation campaign via UI button
-    await tester.tap(find.textContaining('အလှူခေါင်းစဉ်အသစ် ဖွင့်မည်'));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextField, 'အလှူခေါင်းစဉ် (ဥပမာ - ၂၀၂၆ ဘုံကထိန်)'),
-      'ဘုံကထိန် ၂၀၂၆',
-    );
-    await tester.tap(
-      find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.text('အလှူဖွင့်မည်'),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('ဘုံကထိန် ၂၀၂၆'), findsOneWidget);
-
-    // Add donor incrementally via UI dialog (using Burmese numerals!)
-    await tester.tap(find.text('အလှူရှင် ထပ်ဖြည့်မည်'));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextField, 'အလှူရှင် အမည် (ဥပမာ - ဦးအောင်မင်း)'),
-      'ကိုမင်းထက်',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextField, 'လှူဒါန်းငွေ (ကျပ်)'),
-      '၅၀၀၀၀',
-    );
-    await tester.tap(find.text('မှတ်တမ်းသိမ်းမည်'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('ကိုမင်းထက်'), findsOneWidget);
-    expect(find.textContaining('စုစုပေါင်း: 50,000 ကျပ်'), findsOneWidget);
-
-    // Switch to 'စုမဲ' sub-tab & create a Myanmar Su Mae group
-    await tester.tap(find.text('စုမဲ (0)'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('မြန်မာ့ စုမဲ (ငွေစုစု)'), findsWidgets);
-
-    await tester.tap(find.textContaining('စုမဲအဖွဲ့အသစ် ဖွင့်မည်'));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextField, 'ကနဦး အဖွဲ့ဝင်များ (ကော်မာ သို့မဟုတ် လိုင်းခွဲ)'),
-      'မသီတာ, ကိုကျော်, ဒေါ်အေး',
-    );
-    await tester.tap(
-      find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.text('စုမဲဖွင့်မည်'),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.textContaining('မသီတာ'), findsOneWidget);
-    expect(find.textContaining('ကိုကျော်'), findsOneWidget);
-    expect(find.textContaining('ဒေါ်အေး'), findsOneWidget);
-    expect(find.text('ကျပန်း မဲနှိုက်မည်'), findsOneWidget);
+    expect(find.text('တွက်စက်'), findsOneWidget);
+    expect(find.text('ရွှေတွက်စက်'), findsOneWidget);
+    expect(find.text('အရစ်ကျ/အတိုး'), findsOneWidget);
+    expect(find.text('ငွေလဲနှုန်း'), findsOneWidget);
+    expect(find.text('အလှူ/စုမဲ'), findsNothing);
+    expect(find.text('ငှား/အကြွေး'), findsNothing);
   });
 }

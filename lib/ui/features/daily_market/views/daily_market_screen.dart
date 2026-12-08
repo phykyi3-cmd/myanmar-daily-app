@@ -2400,7 +2400,7 @@ class _QuietOtherToolsFooter extends StatelessWidget {
             children: [
               _QuietFooterChip(
                 icon: Icons.calculate_outlined,
-                label: 'စာရင်း/တွက်စက်',
+                label: 'တွက်စက်',
                 onTap: () => _openQuietTool(context, '/finance'),
               ),
               _QuietFooterChip(

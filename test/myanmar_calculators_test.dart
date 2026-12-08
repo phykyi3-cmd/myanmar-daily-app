@@ -276,10 +276,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Verify all 3 separated calculator feature tabs are visible at top
+      // Verify all 3 standalone calculator feature tabs are visible immediately (no ledger/loans clutter)
       expect(find.text('ရွှေတွက်စက်'), findsOneWidget);
-      expect(find.text('ရေရှည်အတိုး'), findsOneWidget);
+      expect(find.text('အရစ်ကျ/အတိုး'), findsOneWidget);
       expect(find.text('ငွေလဲနှုန်း'), findsOneWidget);
+      expect(find.text('အလှူ/စုမဲ'), findsNothing);
+      expect(find.text('ငှား/အကြွေး'), findsNothing);
 
       // 1. Default Feature: Gold Calculator (shows open-market gold, YGEA tier, and making fee breakdown)
       expect(find.textContaining('ပြင်ပရွှေပေါက်ဈေး (10,300,000 ကျပ်)'), findsOneWidget);
@@ -296,8 +298,8 @@ void main() {
       );
       expect(find.text('လက်ခ'), findsOneWidget);
 
-      // 2. Switch to Long-Term Interest Feature ('ရေရှည်အတိုး')
-      await tester.tap(find.text('ရေရှည်အတိုး'));
+      // 2. Switch to Long-Term Interest Feature ('အရစ်ကျ/အတိုး')
+      await tester.tap(find.text('အရစ်ကျ/အတိုး'));
       await tester.pumpAndSettle();
       expect(find.text('ရေရှည်အတိုးနှင့် အရစ်ကျ တွက်ချက်မှု'), findsOneWidget);
       expect(find.text('လျော့နည်းအတိုး (ဘဏ် EMI)'), findsOneWidget);

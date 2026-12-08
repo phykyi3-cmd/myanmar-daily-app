@@ -6,9 +6,9 @@ import 'package:myanmar_daily_app/ui/core/theme/app_theme.dart';
 import 'package:myanmar_daily_app/ui/core/utils/formatters.dart';
 import '../view_models/finance_calc_view_model.dart';
 
-/// Clean 3-feature hub inside 'စာရင်း/တွက်စက် -> တွက်စက်':
+/// Clean standalone 3-feature Calculators Hub:
 /// 1. Gold Calculator (`ရွှေတွက်စက်`)
-/// 2. Long-Term Interest & Installment Calculator (`ရေရှည်အတိုး`)
+/// 2. Installment & Long-Term Interest Calculator (`အရစ်ကျ/အတိုး`)
 /// 3. Live Foreign Exchange Calculator (`ငွေလဲနှုန်း`)
 class CalculatorHubSection extends StatefulWidget {
   const CalculatorHubSection({super.key, required this.viewModel});
@@ -246,9 +246,9 @@ class _CalculatorHubSectionState extends State<CalculatorHubSection> {
 
     return Column(
       children: [
-        // 3 Dedicated Calculator Feature Switcher Bar
+        // 3 Standalone Calculator Feature Tabs
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
           child: Container(
             padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
@@ -267,7 +267,7 @@ class _CalculatorHubSectionState extends State<CalculatorHubSection> {
                 ),
                 _CalcFeaturePill(
                   icon: Icons.trending_up_rounded,
-                  label: 'ရေရှည်အတိုး',
+                  label: 'အရစ်ကျ/အတိုး',
                   selected: activeTab == CalculatorSubTab.installment,
                   activeColor: const Color(0xFF38BDF8),
                   onTap: () =>

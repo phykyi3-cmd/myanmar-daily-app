@@ -60,7 +60,7 @@ class ScaffoldWithNavBar extends StatelessWidget {
             NavigationDestination(
               icon: Icon(Icons.calculate_outlined),
               selectedIcon: Icon(Icons.calculate_rounded),
-              label: 'စာရင်း/တွက်စက်',
+              label: 'တွက်စက်',
             ),
             NavigationDestination(
               icon: Icon(Icons.apps_outlined),
